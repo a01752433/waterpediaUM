@@ -1,746 +1,491 @@
-import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowRight, History, LocateFixed, Pause, Play, Search, SlidersHorizontal, X } from "lucide-react";
-import { ClassMark } from "../components/Charts";
-import { CampusMap, type MonthSnapshot } from "../components/map/CampusMap";
-import { StationDetail } from "../components/map/StationDetail";
-import { Badge } from "../components/ui/badge";
-import { Button } from "../components/ui/button";
-import { Card } from "../components/ui/card";
-import {
-  FLOW_PATH,
-  MONTHS,
-  classDropped,
-  doBelowClassII,
-  stations,
-} from "../data/mock";
-import type { DataSource, NwqsClass, Station, WaterBody } from "../data/types";
-import { formatDate, formatMonth } from "../lib/format";
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { classDropped, stations } from "../data/mock";
+import type { Station } from "../data/types";
+import { formatDate } from "../lib/format";
+import { useApp } from "../state";
 
-type Range = "all" | "recent";
+type MapFilter = "all" | "II" | "III" | "dropped" | "gap";
 
-// NWQS Class II limits, kept in one place so they only need changing once.
-const CLASS_II = { do: 5, nh3n: 0.3, cod: 25, phMin: 6, phMax: 9 };
+type PanelStation = {
+  id: string;
+  name: string;
+  body: string;
+  coords: string;
+  x: number;
+  y: number;
+  cls: string;
+  status: "ok" | "dropped" | "gap";
+  lastUpdated: string;
+  wqi: number | null;
+  doVal: number;
+  doSat: string;
+  doDelta: string;
+  ph: number | null;
+  nh3n: number;
+  cod: number;
+  bod: number | null;
+  tss: number;
+  color: string;
+  alert: string | null;
+  spark: (number | null)[];
+};
 
-// Time slider: how long each month stays on screen while playing.
-const PLAY_STEP_MS = 900;
-const LAST_MONTH = MONTHS.length - 1;
+const STATION_COLORS: Record<string, string> = {
+  "GB-01": "#2DD4BF",
+  "GB-02": "#3B82F6",
+  "GB-03": "#EE9B46",
+  "GB-04": "#EF4444",
+  "VL-01": "#A78BFA",
+  "VL-02": "#94A3B8",
+  "VL-03": "#10B981",
+  "VL-04": "#EC4899",
+  "VL-05": "#06B6D4",
+};
 
-// NWQS class from a WQI score (same thresholds as the sample data).
-function wqiToClass(wqi: number): NwqsClass {
-  return wqi >= 92.7 ? "I" : wqi >= 76.5 ? "II" : wqi >= 51.9 ? "III" : wqi >= 31 ? "IV" : "V";
+function toPanelStation(s: Station): PanelStation {
+  const status = s.qaqc === "gap" ? "gap" : classDropped(s) ? "dropped" : "ok";
+  const latest = s.series.at(-1);
+  const previous = s.series.at(-2);
+  const doDelta =
+    latest && previous && previous.do !== 0
+      ? `${latest.do > previous.do ? "▲" : latest.do < previous.do ? "▼" : "—"} ${Math.abs(((latest.do - previous.do) / previous.do) * 100).toFixed(0)}% vs last sample`
+      : "— unchanged";
+  const alert =
+    status === "gap"
+      ? s.dragging
+      : classDropped(s)
+        ? `Class ${s.previousClass} dropped to ${s.klass} · ${s.dragging}`
+        : null;
+  return {
+    id: s.id,
+    name: s.name,
+    body: s.waterBody,
+    coords: s.coords,
+    x: s.x * 8.6,
+    y: s.y * 5,
+    cls: s.klass,
+    status,
+    lastUpdated: formatDate(s.lastSample),
+    wqi: s.wqi,
+    doVal: s.params.do,
+    doSat: s.qaqc === "gap" ? "No recent" : `${Math.round((s.params.do / 8.2) * 100)}% sat.`,
+    doDelta,
+    ph: s.params.ph,
+    nh3n: s.params.nh3n,
+    cod: s.params.cod,
+    bod: s.params.bod,
+    tss: s.params.tss,
+    color: STATION_COLORS[s.id] ?? "#94A3B8",
+    alert,
+    spark: s.series.slice(-6).map((p) => p.wqi),
+  };
 }
 
-type MonthReading = { klass: NwqsClass; wqi: number; do: number; sampled: boolean };
-
-// One station's reading for a month. "sampled" is false after the station's last sample date.
-function readingFor(station: Station, monthDate: string): MonthReading | null {
-  const point = station.series.find((item) => item.date === monthDate);
-  if (!point) return null;
-  return { klass: wqiToClass(point.wqi), wqi: point.wqi, do: point.do, sampled: point.date <= station.lastSample };
-}
-
-// "Last 30 days" counts back from the newest sample in the data, not from a fixed date.
-const RECENT_DAYS = 30;
-const newestSample = stations.reduce((latest, station) => (station.lastSample > latest ? station.lastSample : latest), "");
-const recentCutoff = newestSample
-  ? new Date(new Date(newestSample).getTime() - RECENT_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
-  : "";
-
-const CLASS_SWATCH: Record<NwqsClass, string> = {
-  I: "#3b82f6",
-  II: "#34d399",
-  III: "#f5c451",
-  IV: "#f08a3c",
-  V: "#ef5350",
-};
-
-const BODY_SWATCH: Record<WaterBody, string> = {
-  "UM Green Belt wetland": "#2dd4bf",
-  "Varsity Lake": "#38bdf8",
-};
-
-const SOURCE_SWATCH: Record<DataSource, string> = {
-  "Field sampling": "#a78bfa",
-  "DOE secondary": "#fbbf24",
-};
-
-const fieldClass =
-  "h-8 w-full rounded-full border border-white/15 bg-transparent px-3 text-xs text-white outline-none focus-visible:ring-2 focus-visible:ring-[#6d4dff]";
+const PANEL_STATIONS: PanelStation[] = stations.map(toPanelStation);
 
 export function MapPage() {
+  const { toast } = useApp();
+  const navigate = useNavigate();
   const [query, setQuery] = useState("");
-  const [range, setRange] = useState<Range>("all");
-  const [body, setBody] = useState<"all" | WaterBody>("all");
-  const [klass, setKlass] = useState<"all" | NwqsClass>("all");
-  const [source, setSource] = useState<"all" | DataSource>("all");
-  const [parameter, setParameter] = useState<"wqi" | "do" | "nh3n">("wqi");
-  const [lowDo, setLowDo] = useState(false);
-  const [hideGaps, setHideGaps] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>("GB-04");
-  const [focus, setFocus] = useState<string[] | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [frameToken, setFrameToken] = useState(0);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const [monthIndex, setMonthIndex] = useState<number | null>(null); // null = latest readings
-  const [playing, setPlaying] = useState(false);
-  const [layers, setLayers] = useState({
-    catchment: true,
-    land: true,
-    outlets: true,
-    rain: false,
-  });
+  const [filter, setFilter] = useState<MapFilter>("all");
+  const [selectedId, setSelectedId] = useState("GB-04");
+  const [zoom, setZoom] = useState(1);
 
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const list = stations.filter((station) => {
-      if (focus && !focus.includes(station.id)) return false;
-      if (needle && !`${station.id} ${station.name} ${station.waterBody}`.toLowerCase().includes(needle)) {
-        return false;
-      }
-      if (range === "recent" && station.lastSample < recentCutoff) return false;
-      if (body !== "all" && station.waterBody !== body) return false;
-      if (klass !== "all" && station.klass !== klass) return false;
-      if (source !== "all" && station.source !== source) return false;
-      if (lowDo && !doBelowClassII(station)) return false;
-      if (hideGaps && (station.qaqc !== "pass" || station.completeness < 85)) return false;
-      return true;
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return PANEL_STATIONS.filter((s) => {
+      const matchQ = !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q);
+      const matchF =
+        filter === "all" ||
+        (filter === "II" && s.cls === "II") ||
+        (filter === "III" && s.cls === "III") ||
+        (filter === "dropped" && s.status === "dropped") ||
+        (filter === "gap" && s.status === "gap");
+      return matchQ && matchF;
     });
-    return list.sort((a, b) => {
-      if (parameter === "do") return a.params.do - b.params.do;
-      if (parameter === "nh3n") return b.params.nh3n - a.params.nh3n;
-      return a.wqi - b.wqi;
-    });
-  }, [body, focus, hideGaps, klass, lowDo, parameter, query, range, source]);
+  }, [query, filter]);
 
-  // Play the slider: step one month at a time and stop at the last month.
-  useEffect(() => {
-    if (!playing) return;
-    const timer = window.setInterval(() => {
-      setMonthIndex((current) => {
-        const next = (current ?? -1) + 1;
-        if (next >= LAST_MONTH) {
-          setPlaying(false);
-          return LAST_MONTH;
-        }
-        return next;
-      });
-    }, PLAY_STEP_MS);
-    return () => window.clearInterval(timer);
-  }, [playing]);
-
-  const monthDate = monthIndex === null ? null : MONTHS[monthIndex];
-  const snapshot = useMemo<MonthSnapshot | null>(() => {
-    if (!monthDate) return null;
-    const map = new Map<string, { klass: NwqsClass; sampled: boolean }>();
-    for (const station of stations) {
-      const reading = readingFor(station, monthDate);
-      if (reading) map.set(station.id, { klass: reading.klass, sampled: reading.sampled });
-    }
-    return map;
-  }, [monthDate]);
-  const monthSeason = monthDate ? stations[0]?.series.find((point) => point.date === monthDate)?.season : undefined;
-
-  const togglePlay = () => {
-    if (playing) {
-      setPlaying(false);
-      return;
-    }
-    // Start from the beginning when on "latest" or already at the end.
-    if (monthIndex === null || monthIndex >= LAST_MONTH) setMonthIndex(0);
-    setPlaying(true);
-  };
-
-  // Only show a station that still matches the filters; otherwise fall back to the first match.
-  const selected = visible.find((station) => station.id === selectedId) ?? visible[0] ?? null;
-  const matchedIds = useMemo(() => new Set(visible.map((station) => station.id)), [visible]);
-  const filterColor =
-    klass !== "all"
-      ? CLASS_SWATCH[klass]
-      : lowDo
-        ? "#e3873a"
-        : body !== "all"
-          ? BODY_SWATCH[body]
-          : source !== "all"
-            ? SOURCE_SWATCH[source]
-            : null;
-  const activeFilters = [
-    range !== "all",
-    body !== "all",
-    klass !== "all",
-    source !== "all",
-    lowDo,
-    hideGaps,
-    focus !== null,
-  ].filter(Boolean).length;
-  const attention = visible.filter(
-    (station) => classDropped(station) || doBelowClassII(station) || !station.fresh || station.qaqc === "fail",
-  );
-
-  const clearFilters = () => {
-    setQuery("");
-    setRange("all");
-    setBody("all");
-    setKlass("all");
-    setSource("all");
-    setLowDo(false);
-    setHideGaps(false);
-    setFocus(null);
-    setParameter("wqi");
-  };
-
-  const applyView = (name: "campus" | "low-do" | "flow") => {
-    setQuery("");
-    setRange("all");
-    setKlass("all");
-    setSource("all");
-    setHideGaps(false);
-    if (name === "campus") {
-      setBody("all");
-      setLowDo(false);
-      setFocus(null);
-      setParameter("wqi");
-      setSelectedId("GB-04");
-      setLayers((current) => ({ ...current, catchment: true }));
-    }
-    if (name === "low-do") {
-      setBody("all");
-      setLowDo(true);
-      setFocus(null);
-      setParameter("do");
-      setSelectedId("GB-04");
-    }
-    if (name === "flow") {
-      setBody("all");
-      setLowDo(false);
-      setFocus(FLOW_PATH);
-      setSelectedId("GB-04");
-    }
-    setFrameToken((token) => token + 1);
-  };
+  const selected = PANEL_STATIONS.find((s) => s.id === selectedId) ?? PANEL_STATIONS[3];
 
   return (
-    <section className="relative h-[calc(100vh-5rem)] overflow-hidden">
-      <CampusMap
-        stations={stations}
-        boundary={stations}
-        selectedId={selected?.id ?? null}
-        onSelect={setSelectedId}
-        layers={layers}
-        showFlow={focus !== null}
-        frameToken={frameToken}
-        detailOpen={detailsOpen}
-        filterColor={filterColor}
-        matchedIds={matchedIds}
-        snapshot={snapshot}
-      />
+    <section className="map-layout" aria-label="Map and Station Explorer">
+      {/* Left Station Detail Card */}
+      <aside className="card station-panel">
+        <div className="station-panel-scroll">
+          <StationDetail
+            station={selected}
+            onCompare={() => navigate("/compare")}
+            onArchive={(id) => navigate(`/archive?station=${id}`)}
+            onHelp={() => toast("Open the Glossary from the header for plain-language definitions")}
+          />
+        </div>
+      </aside>
 
-      <div className="pointer-events-none absolute inset-0 z-[500]">
-        <div className="pointer-events-auto absolute top-4 left-4 w-[min(440px,calc(100%-2rem))]">
-          <div className="flex h-16 items-center rounded-full border border-white/10 bg-[#12152cf2] pr-2 pl-5 shadow-[0_12px_40px_rgba(0,0,0,0.35)] backdrop-blur-md">
-            <Search className="size-5 shrink-0 text-white/50" />
+      {/* Right Interactive Schematic Map */}
+      <div className="card map-stage">
+        <div className="map-toolbar">
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
             <input
+              className="search-input"
+              type="search"
+              placeholder="Search stations (e.g. GB-04)..."
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search stations"
-              aria-label="Station lookup"
-              className="h-full min-w-0 flex-1 border-0 bg-transparent px-3 text-lg text-white outline-none placeholder:text-white/40"
+              onChange={(e) => setQuery(e.target.value)}
             />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                aria-label="Clear search"
-                className="mr-1 grid size-8 shrink-0 place-items-center rounded-full border-0 bg-transparent text-white/60 hover:bg-white/10 hover:text-white"
-              >
-                <X className="size-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setFiltersOpen((open) => !open)}
-              aria-pressed={filtersOpen}
-              className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-base font-medium ${
-                filtersOpen
-                  ? "border-[#8b7cff] bg-[#6d4dff]/20 text-white"
-                  : "border-white/15 bg-transparent text-white/80 hover:border-white/30 hover:text-white"
-              }`}
-            >
-              <SlidersHorizontal className="size-5" />
-              Filters
-              {activeFilters > 0 && (
-                <span className="grid size-6 place-items-center rounded-full bg-[#6d4dff] text-xs font-semibold text-white">
-                  {activeFilters}
-                </span>
-              )}
-            </button>
-          </div>
-          <p className="mt-2 ml-2 inline-block rounded-full bg-[#14172ccc] px-3 py-1 text-sm text-white/85 backdrop-blur-sm">
-            {visible.length} {visible.length === 1 ? "station" : "stations"}
-            {focus ? " · flow path" : ""}
-            {lowDo ? ` · DO < ${CLASS_II.do} mg/L` : ""}
-          </p>
-        </div>
-
-        {(!detailsOpen || filtersOpen) && (
-        <div className="map-scroll pointer-events-auto absolute top-32 bottom-16 left-4 flex w-[min(440px,calc(100%-2rem))] flex-col gap-3 overflow-auto pr-1">
-          {filtersOpen && (
-            <Card className="space-y-2 rounded-3xl p-3">
-              <div className="flex flex-wrap gap-1.5">
-                {(["I", "II", "III", "IV", "V"] as const).map((item) => (
-                  <FilterChip
-                    key={item}
-                    pressed={klass === item}
-                    color={CLASS_SWATCH[item]}
-                    onClick={() => setKlass((current) => (current === item ? "all" : item))}
-                  >
-                    {item}
-                  </FilterChip>
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <FilterChip pressed={lowDo} color="#e3873a" onClick={() => setLowDo((current) => !current)}>
-                  Low DO
-                </FilterChip>
-                <FilterChip
-                  pressed={body === "UM Green Belt wetland"}
-                  color={BODY_SWATCH["UM Green Belt wetland"]}
-                  onClick={() => setBody((current) => (current === "UM Green Belt wetland" ? "all" : "UM Green Belt wetland"))}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
+              {(
+                [
+                  ["all", "All"],
+                  ["II", "Class II"],
+                  ["III", "Class III"],
+                  ["dropped", "Class dropped"],
+                  ["gap", "Missing gap"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  className={`pill-btn${filter === value ? " active" : ""}`}
+                  onClick={() => setFilter(value)}
                 >
-                  Wetland
-                </FilterChip>
-                <FilterChip
-                  pressed={body === "Varsity Lake"}
-                  color={BODY_SWATCH["Varsity Lake"]}
-                  onClick={() => setBody((current) => (current === "Varsity Lake" ? "all" : "Varsity Lake"))}
-                >
-                  Lake
-                </FilterChip>
-                <FilterChip
-                  pressed={source === "Field sampling"}
-                  color={SOURCE_SWATCH["Field sampling"]}
-                  onClick={() => setSource((current) => (current === "Field sampling" ? "all" : "Field sampling"))}
-                >
-                  Field
-                </FilterChip>
-                <FilterChip
-                  pressed={source === "DOE secondary"}
-                  color={SOURCE_SWATCH["DOE secondary"]}
-                  onClick={() => setSource((current) => (current === "DOE secondary" ? "all" : "DOE secondary"))}
-                >
-                  DOE
-                </FilterChip>
-                <FilterChip pressed={hideGaps} onClick={() => setHideGaps((current) => !current)}>
-                  Hide gaps
-                </FilterChip>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <select className={`${fieldClass} w-auto`} value={range} onChange={(event) => setRange(event.target.value as Range)} aria-label="Date range">
-                  <option value="all">Sep 2025 – Nov 2026</option>
-                  <option value="recent">Last 30 days</option>
-                </select>
-                {(
-                  [
-                    ["wqi", "WQI"],
-                    ["do", "DO"],
-                    ["nh3n", "NH₃-N"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <FilterChip key={key} pressed={parameter === key} onClick={() => setParameter(key)}>
-                    {label}
-                  </FilterChip>
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-white/10 pt-2 text-xs">
-                {(
-                  [
-                    ["catchment", "Catchment"],
-                    ["land", "Land use"],
-                    ["outlets", "Outlets"],
-                    ["rain", "Rainfall"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label key={key} className="flex items-center gap-2 text-white/80">
-                    <input
-                      type="checkbox"
-                      checked={layers[key]}
-                      onChange={(event) => setLayers((current) => ({ ...current, [key]: event.target.checked }))}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-1.5 border-t border-white/10 pt-2">
-                <Button type="button" size="sm" variant="outline" onClick={() => applyView("campus")}>
-                  Campus points
-                </Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => applyView("flow")}>
-                  Wetland → lake
-                </Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => applyView("low-do")}>
-                  Low DO
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={clearFilters}
-                  disabled={activeFilters === 0 && !query && parameter === "wqi"}
-                >
-                  Clear filters
-                </Button>
-              </div>
-            </Card>
-          )}
-
-          {!detailsOpen &&
-            (selected ? (
-              <StationCard
-                station={selected}
-                onOpenDetails={() => setDetailsOpen(true)}
-                monthDate={monthDate}
-                reading={monthDate ? readingFor(selected, monthDate) : null}
-              />
-            ) : (
-              <Card className="space-y-3 p-5 text-sm text-white/60">
-                <p className="m-0">No stations match these filters.</p>
-                <Button type="button" size="sm" variant="outline" onClick={clearFilters}>
-                  Clear filters
-                </Button>
-              </Card>
-            ))}
-
-          {!detailsOpen && attention.length > 0 && (
-            <Card className="rounded-3xl p-4">
-              <p className="text-left text-lg font-semibold text-[#b7a6ff]">Needs a look · {attention.length}</p>
-              <ul className="mt-3 flex list-none flex-col gap-2 pl-0">
-                {attention.map((station) => (
-                  <li key={station.id}>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(station.id)}
-                      aria-current={station.id === selected?.id ? "true" : undefined}
-                      className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left text-sm whitespace-nowrap hover:bg-[#241f45] ${
-                        station.id === selected?.id ? "border-[#8b7cff] bg-[#241f45]" : "border-transparent bg-[#12142b]"
-                      }`}
-                    >
-                      <ClassMark value={station.klass} />
-                      <strong>{station.id}</strong>
-                      <span className="text-white/70">
-                        {classDropped(station)
-                          ? `Class ${station.previousClass} → ${station.klass}`
-                          : !station.fresh
-                            ? "No recent sample"
-                            : station.qaqc === "fail"
-                              ? "QA/QC failed"
-                              : `DO ${station.params.do.toFixed(1)} mg/L`}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
-        </div>
-        )}
-
-        {detailsOpen && selected && <StationDetail station={selected} onClose={() => setDetailsOpen(false)} />}
-
-        {layers.rain && (
-          <div
-            className={`pointer-events-none absolute rounded-full bg-[#14172cf2] px-3 py-2 text-sm text-white/80 ${
-              detailsOpen ? "top-24 left-4" : "top-4 right-4"
-            }`}
-          >
-            18 mm · last 36 hours
-          </div>
-        )}
-
-        {!detailsOpen && (
-          <div className="pointer-events-auto absolute right-20 bottom-16 left-4 rounded-2xl border border-white/10 bg-[#12152cf2] px-4 py-3 shadow-[0_12px_40px_rgba(0,0,0,0.35)] backdrop-blur-md md:left-[640px] xl:left-[760px]">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={togglePlay}
-                aria-label={playing ? "Pause" : "Play through the months"}
-                className="grid size-10 shrink-0 place-items-center rounded-full border-0 bg-[#6d4dff] text-white hover:bg-[#7c5fff]"
-              >
-                {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
-              </button>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <p className="m-0 text-sm font-semibold text-white">
-                    {monthDate ? formatMonth(monthDate) : "Latest readings"}
-                    {monthSeason && <span className="ml-2 text-xs font-normal text-white/55">{monthSeason} season</span>}
-                  </p>
-                  {monthIndex !== null && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlaying(false);
-                        setMonthIndex(null);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-full border-0 bg-transparent px-2 py-0.5 text-xs text-[#b7a6ff] hover:bg-white/10"
-                    >
-                      <History className="size-3.5" /> Back to latest
-                    </button>
-                  )}
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={LAST_MONTH}
-                  step={1}
-                  value={monthIndex ?? LAST_MONTH}
-                  onChange={(event) => {
-                    setPlaying(false);
-                    setMonthIndex(Number(event.target.value));
-                  }}
-                  aria-label="Choose a month"
-                  aria-valuetext={formatMonth(MONTHS[monthIndex ?? LAST_MONTH])}
-                  className="mt-1 w-full accent-[#8b7cff]"
-                />
-                <div className="flex justify-between text-[11px] text-white/45">
-                  <span>{formatMonth(MONTHS[0])}</span>
-                  <span>{formatMonth(MONTHS[LAST_MONTH])}</span>
-                </div>
-              </div>
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
-        )}
-
-        <div className={`pointer-events-auto absolute ${detailsOpen ? "bottom-28 left-4" : "right-4 bottom-36"}`}>
-          <button
-            type="button"
-            onClick={() => setFrameToken((token) => token + 1)}
-            className="grid size-10 place-items-center rounded-xl border border-white/10 bg-[#16182e] text-white shadow-lg"
-            aria-label="Frame sampling points"
-          >
-            <LocateFixed className="size-4" />
-          </button>
+          <span style={{ fontSize: "12.5px", color: "var(--muted)", fontWeight: 600 }}>
+            Showing {filtered.length} of {PANEL_STATIONS.length} stations
+          </span>
         </div>
 
-        <ul
-          className={`pointer-events-none absolute bottom-4 flex flex-wrap gap-x-3 gap-y-1 rounded-full bg-[#14172ccc] px-3 py-2 text-xs text-white/75 ${
-            detailsOpen
-              ? "left-16 max-w-[calc(100%-420px-5rem)]"
-              : "left-4 max-w-[calc(100%-7rem)] md:left-[640px] md:max-w-[calc(100%-640px-4.5rem)] xl:left-[760px] xl:max-w-[calc(100%-760px-4.5rem)]"
-          }`}
-        >
-          {(["I", "II", "III", "IV", "V"] as const).map((item) => (
-            <li key={item} className="inline-flex items-center gap-1.5">
-              <i className={`swatch class-${item}`} /> Class {item}
-            </li>
-          ))}
-          <li className="inline-flex items-center gap-1.5">
-            <i className="swatch stale" /> No recent sample
-          </li>
-          <li className="inline-flex items-center gap-1.5">
-            <i className="swatch alert" /> Class dropped
-          </li>
-        </ul>
+        <div className="map-canvas-wrap">
+          <div className="map-zoom-controls">
+            <button className="zoom-btn" onClick={() => setZoom((z) => Math.min(1.6, z + 0.15))} title="Zoom in">+</button>
+            <button className="zoom-btn" onClick={() => setZoom((z) => Math.max(0.8, z - 0.15))} title="Zoom out">−</button>
+            <button className="zoom-btn" onClick={() => setZoom(1)} title="Reset zoom" style={{ fontSize: "12px" }}>↺</button>
+          </div>
+          <CampusSvgMap stations={filtered} selectedId={selectedId} onSelect={setSelectedId} zoom={zoom} />
+        </div>
+
+        <div className="map-footer-bar">
+          <div className="legend-pill" aria-label="NWQS Class Legend">
+            <span className="legend-item"><span className="dot" style={{ background: "#1D4ED8" }} />Class I</span>
+            <span className="legend-item"><span className="dot" style={{ background: "#15803D" }} />Class II</span>
+            <span className="legend-item"><span className="dot" style={{ background: "#EE9B46" }} />Class III</span>
+            <span className="legend-item"><span className="dot" style={{ background: "#C2410C" }} />Class IV</span>
+            <span className="legend-item"><span className="dot" style={{ background: "#991B1B" }} />Class V</span>
+            <span className="legend-item"><span className="dot" style={{ background: "transparent", border: "2px solid var(--muted)" }} />No recent sample</span>
+            <span className="legend-item"><span className="dot" style={{ background: "#DC2626", boxShadow: "0 0 0 2px rgba(220,38,38,0.4)" }} />Class dropped</span>
+          </div>
+          <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
+            Schematic SVG preview · Production uses Leaflet + Esri satellite tiles
+          </span>
+        </div>
       </div>
     </section>
   );
 }
 
-function FilterChip({
-  pressed,
-  onClick,
-  color,
-  children,
+/* ============================================================
+   Schematic SVG campus map
+   ============================================================ */
+function CampusSvgMap({
+  stations: panelStations,
+  selectedId,
+  onSelect,
+  zoom,
 }: {
-  pressed: boolean;
-  onClick: () => void;
-  color?: string;
-  children: string;
+  stations: PanelStation[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+  zoom: number;
 }) {
   return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      onClick={onClick}
-      className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium ${
-        pressed ? "border-[#8b7cff] bg-[#6d4dff] text-white" : "border-white/15 bg-transparent text-white/75"
-      }`}
+    <svg
+      className="map-svg"
+      style={{ transform: `scale(${zoom})` }}
+      viewBox="0 0 860 500"
+      role="img"
+      aria-label="Schematic map of UM Green Belt Wetland and Varsity Lake"
     >
-      {color ? <i aria-hidden="true" className="size-2 rounded-full" style={{ background: color }} /> : null}
-      {children}
-    </button>
+      <defs>
+        <marker id="flowArrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L7,3 z" fill="var(--accent)" opacity="0.85" />
+        </marker>
+      </defs>
+      <rect width="860" height="500" fill="var(--map-bg)" />
+      <g stroke="var(--map-grid)" strokeWidth="1">
+        <line x1="0" y1="100" x2="860" y2="100" />
+        <line x1="0" y1="200" x2="860" y2="200" />
+        <line x1="0" y1="300" x2="860" y2="300" />
+        <line x1="0" y1="400" x2="860" y2="400" />
+        <line x1="172" y1="0" x2="172" y2="500" />
+        <line x1="344" y1="0" x2="344" y2="500" />
+        <line x1="516" y1="0" x2="516" y2="500" />
+        <line x1="688" y1="0" x2="688" y2="500" />
+      </g>
+
+      {/* Campus greenland & wetland zone */}
+      <path
+        d="M40,145 Q130,90 290,115 Q380,140 420,220 Q400,320 260,340 Q95,335 45,250 Z"
+        fill="var(--map-wetland)"
+        stroke="var(--border-strong)"
+        strokeWidth="1.5"
+        strokeDasharray="6 4"
+      />
+      <text x="65" y="128" fill="var(--muted)" fontSize="11.5" fontWeight="700" letterSpacing="0.06em">
+        UM GREEN BELT WETLAND
+      </text>
+
+      {/* Connecting wetland channel */}
+      <path d="M365,248 Q425,248 470,255" fill="none" stroke="var(--map-water-stroke)" strokeWidth="14" strokeLinecap="round" />
+
+      {/* Varsity Lake body */}
+      <path
+        d="M455,215 Q490,130 620,118 Q745,120 795,210 Q815,310 735,365 Q615,395 495,355 Q440,305 455,215 Z"
+        fill="var(--map-water)"
+        stroke="var(--map-water-stroke)"
+        strokeWidth="2.5"
+      />
+      <text x="580" y="106" fill="var(--muted)" fontSize="11.5" fontWeight="700" letterSpacing="0.06em">
+        VARSITY LAKE
+      </text>
+
+      {/* Landmarks: Labs & Lab discharge */}
+      <g transform="translate(650, 54)">
+        <rect width="74" height="24" rx="6" fill="#1E293B" stroke="#64748B" strokeWidth="1" />
+        <text x="37" y="16" textAnchor="middle" fill="#F1F5F9" fontSize="11.5" fontWeight="700">Labs</text>
+      </g>
+      <path d="M687,78 L698,175" stroke="#DC2626" strokeWidth="2" strokeDasharray="4 3" />
+      <g transform="translate(640, 148)">
+        <rect width="108" height="23" rx="6" fill="#7F1D1D" stroke="#FCA5A5" strokeWidth="1" />
+        <text x="54" y="15.5" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="700">Lab discharge</text>
+      </g>
+
+      {/* Flow path dashed arrows */}
+      <g fill="none" stroke="var(--accent)" strokeWidth="2" strokeDasharray="5 5" opacity="0.85">
+        <path d="M108,218 L188,195" markerEnd="url(#flowArrow)" />
+        <path d="M208,195 L278,242" markerEnd="url(#flowArrow)" />
+        <path d="M298,250 L368,248" markerEnd="url(#flowArrow)" />
+        <path d="M394,248 L475,256" markerEnd="url(#flowArrow)" />
+        <path d="M498,248 L565,190" markerEnd="url(#flowArrow)" />
+        <path d="M585,186 L628,250" markerEnd="url(#flowArrow)" />
+        <path d="M622,272 L572,322" markerEnd="url(#flowArrow)" />
+        <path d="M652,254 L718,225" markerEnd="url(#flowArrow)" />
+      </g>
+
+      {/* Station markers */}
+      <g>
+        {panelStations.map((s) => (
+          <g
+            key={s.id}
+            className="station-marker"
+            transform={`translate(${s.x}, ${s.y})`}
+            onClick={() => onSelect(s.id)}
+          >
+            {s.status === "dropped" && (
+              <circle r="13" fill="none" stroke="#DC2626" strokeWidth="2.5" className="pulse-ring" />
+            )}
+            {s.id === selectedId && (
+              <circle r="17" fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="2" />
+            )}
+            <circle
+              r="10"
+              className="marker-core"
+              fill={s.status === "gap" ? "var(--map-bg)" : classFillColor(s.cls)}
+              stroke={s.status === "gap" ? "var(--muted)" : "#FFFFFF"}
+              strokeWidth={s.id === selectedId ? "3" : "2"}
+              {...(s.status === "gap" ? { strokeDasharray: "3 2" } : {})}
+            />
+            <text
+              y="26"
+              textAnchor="middle"
+              fill="var(--text)"
+              fontSize="11"
+              fontWeight={s.id === selectedId ? "700" : "600"}
+            >
+              {s.id}
+            </text>
+          </g>
+        ))}
+      </g>
+
+      {/* Scale bar */}
+      <g transform="translate(26, 456)">
+        <line x1="0" y1="0" x2="100" y2="0" stroke="var(--muted)" strokeWidth="2" />
+        <line x1="0" y1="-5" x2="0" y2="5" stroke="var(--muted)" strokeWidth="2" />
+        <line x1="100" y1="-5" x2="100" y2="5" stroke="var(--muted)" strokeWidth="2" />
+        <text x="50" y="-8" textAnchor="middle" fill="var(--muted)" fontSize="10.5" fontWeight="600">200 m</text>
+      </g>
+    </svg>
   );
 }
 
-function StationCard({
+function classFillColor(cls: string) {
+  return ({ I: "#1D4ED8", II: "#15803D", III: "#EE9B46", IV: "#C2410C", V: "#991B1B" } as Record<string, string>)[cls] || "#94A3B8";
+}
+
+/* ============================================================
+   Station detail panel
+   ============================================================ */
+function StationDetail({
   station,
-  onOpenDetails,
-  monthDate,
-  reading,
+  onCompare,
+  onArchive,
+  onHelp,
 }: {
-  station: Station;
-  onOpenDetails: () => void;
-  monthDate: string | null;
-  reading: MonthReading | null;
+  station: PanelStation;
+  onCompare: () => void;
+  onArchive: (id: string) => void;
+  onHelp: () => void;
 }) {
-  const latest = station.series.at(-1);
-  const previous = station.series.at(-2);
-  const doDelta = latest && previous && previous.do !== 0 ? ((latest.do - previous.do) / previous.do) * 100 : null;
-  const phOk = station.params.ph >= CLASS_II.phMin && station.params.ph <= CLASS_II.phMax;
-  const oxygenAlert = doBelowClassII(station) || classDropped(station) || station.trend === "worsening" || station.qaqc === "fail";
-  const alertTitle = classDropped(station)
-    ? `Class ${station.previousClass} dropped to ${station.klass}`
-    : station.qaqc === "fail"
-      ? "QA/QC failed on the latest sample"
-      : station.trend === "worsening"
-        ? "Water quality is decreasing"
-        : "Dissolved oxygen is below Class II";
-  // First, middle, and last month, without repeats when a station has only one or two samples.
-  const monthIndexes = [...new Set([0, Math.floor(station.series.length / 2), station.series.length - 1])];
-  const months = monthIndexes
-    .map((index) => station.series[index])
-    .filter((point): point is NonNullable<typeof point> => Boolean(point));
+  // 6-month WQI sparkline
+  const sparkPoints = station.spark
+    .map((v, i) => (v == null ? null : { x: 12 + i * 52, y: 46 - ((v - 50) / 40) * 38, v }))
+    .filter((p): p is { x: number; y: number; v: number } => p !== null);
+  const poly = sparkPoints.map((p) => `${p.x},${p.y}`).join(" ");
+
+  const alertHtml =
+    station.status === "dropped" ? (
+      <div className="alert-box">
+        <span>⚠️</span>
+        <div style={{ fontSize: "12.5px" }}>
+          <strong>{station.alert}</strong>
+          <br />
+          <span style={{ color: "var(--muted)" }}>Last sample {station.lastUpdated}</span>
+        </div>
+      </div>
+    ) : station.status === "gap" ? (
+      <div className="alert-box danger">
+        <span>📡</span>
+        <div style={{ fontSize: "12.5px" }}>
+          <strong>{station.alert}</strong>
+          <br />
+          <span style={{ color: "var(--muted)" }}>Last valid reading: {station.lastUpdated}</span>
+        </div>
+      </div>
+    ) : (
+      <div className="alert-box ok">
+        <span>✓</span>
+        <div style={{ fontSize: "12.5px" }}>
+          <strong>Status stable (Class {station.cls})</strong>
+          <br />
+          <span style={{ color: "var(--muted)" }}>Last sample {station.lastUpdated}</span>
+        </div>
+      </div>
+    );
 
   return (
-    <Card className="p-5">
-      <div className="flex items-start justify-between gap-3">
+    <>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "10px" }}>
         <div>
-          <p className="flex items-center gap-2 text-sm text-white/55">
-            <span className={`size-2 rounded-full ${station.fresh ? "bg-emerald-400" : "bg-white/30"}`} />
-            Station {station.id}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+            <span className={`class-badge class-${station.cls}`}>{`Class ${station.cls}`}</span>
+            <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600 }}>{station.id}</span>
+          </div>
+          <h2 style={{ fontSize: "23px", lineHeight: 1.15 }}>{station.name}</h2>
+          <p style={{ fontSize: "12px", color: "var(--muted)", marginTop: "2px" }}>
+            {station.body} · <span className="font-mono">{station.coords}</span>
           </p>
-          <h2 className="mt-1 text-3xl leading-none font-semibold tracking-tight">{station.name}</h2>
-          <p className="mt-2 text-base text-white/55">{station.waterBody} · Kuala Lumpur</p>
         </div>
-        <Badge variant={oxygenAlert ? "alert" : "calm"} className="px-4 py-2 text-base">
-          {doBelowClassII(station) ? `DO index ${station.subindex.do}` : `Class ${station.klass}`}
-        </Badge>
+        <span className="sat-badge" title="Dissolved oxygen saturation percentage">DO {station.doSat}</span>
       </div>
 
-      {monthDate && (
-        <div className="mt-4 rounded-2xl border border-[#8b7cff]/40 bg-[#6d4dff]/15 px-4 py-3">
-          <p className="m-0 text-xs font-medium tracking-wide text-[#b7a6ff] uppercase">Viewing {formatMonth(monthDate)}</p>
-          {reading && reading.sampled ? (
-            <p className="m-0 mt-1 flex items-center gap-2 text-base text-white">
-              <ClassMark value={reading.klass} /> WQI {reading.wqi.toFixed(1)} · DO {reading.do.toFixed(1)} mg/L
-            </p>
-          ) : (
-            <p className="m-0 mt-1 text-base text-white/70">No sample taken this month</p>
-          )}
-          <p className="m-0 mt-1 text-xs text-white/50">The readings below are the latest sample.</p>
-        </div>
-      )}
+      {alertHtml}
 
-      {oxygenAlert && (
-        <div className="mt-4 flex items-center gap-3 rounded-2xl border border-[#e3873a]/45 bg-[#e3873a]/14 px-3 py-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#e3873a] text-[#2a1608]">
-            <AlertTriangle className="size-4" strokeWidth={2.5} />
+      {/* WQI Score + 6-Month Sparkline (F-12) */}
+      <div className="kpi-tile" style={{ padding: "12px 14px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "6px" }}>
+          <span className="kpi-label">
+            WQI Score
+            <button className="help-tip" onClick={onHelp} title="Explain WQI">?</button>
           </span>
-          <div className="flex min-w-0 flex-col gap-1">
-            <p className="m-0 text-base leading-tight font-semibold text-white">{alertTitle}</p>
-            <p className="m-0 text-sm leading-snug text-white/75">{station.dragging}</p>
-            <p className="m-0 text-sm leading-snug text-white/50">Last sample {formatDate(station.lastSample)}</p>
+          <span style={{ fontSize: "11px", color: "var(--muted)" }}>6-month trend</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+          <span style={{ fontSize: "28px", fontWeight: 700, lineHeight: 1 }}>
+            {station.wqi != null ? station.wqi.toFixed(1) : "—"}
+          </span>
+          <svg viewBox="0 0 280 54" style={{ width: "180px", height: "44px", overflow: "visible" }}>
+            <polyline
+              fill="none"
+              stroke="var(--accent)"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={poly}
+            />
+            {sparkPoints.map((p) => (
+              <circle key={p.x} cx={p.x} cy={p.y} r="3" fill="var(--accent)" />
+            ))}
+          </svg>
+        </div>
+      </div>
+
+      {/* 6 DOE WQI Parameters KPI Grid */}
+      <div className="kpi-grid">
+        <div className="kpi-tile">
+          <div className="kpi-label">
+            DO level <button className="help-tip" onClick={onHelp}>?</button>
+          </div>
+          <div className="kpi-value">
+            {station.doVal.toFixed(1)} <span className="kpi-unit">mg/L</span>
+          </div>
+          <div className="kpi-delta" style={{ color: station.doDelta.includes("▼") ? "var(--amber)" : "var(--muted)" }}>
+            {station.doDelta}
           </div>
         </div>
-      )}
-
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <Metric
-          label="Oxygen levels"
-          value={station.params.do.toFixed(1)}
-          unit="mg/L"
-          note={
-            doDelta == null
-              ? `Class II limit ${CLASS_II.do} mg/L`
-              : Math.abs(doDelta) < 1
-                ? "Steady vs last sample"
-                : `${doDelta > 0 ? "▲" : "▼"} ${Math.abs(doDelta).toFixed(0)}% vs last sample`
-          }
-          good={station.params.do >= CLASS_II.do && (doDelta == null || doDelta >= -1)}
-        />
-        <Metric
-          label="pH level"
-          value={station.params.ph.toFixed(1)}
-          unit=""
-          note={phOk ? `Within ${CLASS_II.phMin}–${CLASS_II.phMax}` : `Outside ${CLASS_II.phMin}–${CLASS_II.phMax}`}
-          good={phOk}
-        />
-        <Metric
-          label="NH₃-N"
-          value={station.params.nh3n.toFixed(2)}
-          unit="mg/L"
-          note={station.params.nh3n <= CLASS_II.nh3n ? "Within Class II" : "Above Class II"}
-          good={station.params.nh3n <= CLASS_II.nh3n}
-        />
-        <Metric
-          label="COD"
-          value={station.params.cod.toFixed(0)}
-          unit="mg/L"
-          note={station.params.cod <= CLASS_II.cod ? "Within Class II" : "Above Class II"}
-          good={station.params.cod <= CLASS_II.cod}
-        />
-      </div>
-
-      <div className="mt-4 rounded-2xl border border-white/10 bg-[#101326] px-4 py-4">
-        <div className="flex items-center justify-between">
-          <p className="text-xl font-semibold text-white">WQI trend</p>
-          <p className="text-sm text-white/40">Class {station.klass} · {station.wqi.toFixed(1)}</p>
+        <div className="kpi-tile">
+          <div className="kpi-label">
+            pH level <button className="help-tip" onClick={onHelp}>?</button>
+          </div>
+          <div className="kpi-value">{station.ph != null ? station.ph.toFixed(1) : "—"}</div>
+          <div className="kpi-delta" style={{ color: "var(--accent)" }}>
+            {station.ph != null && station.ph >= 6.5 && station.ph <= 8.5 ? "Neutral" : "Watch"}
+          </div>
         </div>
-        <WqiTrend values={station.series.map((point) => point.wqi)} tone={station.trend} />
-        <div className="flex justify-between text-sm text-white/40">
-          {months.map((point) => (
-            <span key={point.date}>{formatMonth(point.date)}</span>
-          ))}
+        <div className="kpi-tile">
+          <div className="kpi-label">
+            NH₃-N <button className="help-tip" onClick={onHelp}>?</button>
+          </div>
+          <div className="kpi-value">
+            {station.nh3n.toFixed(2)} <span className="kpi-unit">mg/L</span>
+          </div>
+        </div>
+        <div className="kpi-tile">
+          <div className="kpi-label">
+            COD <button className="help-tip" onClick={onHelp}>?</button>
+          </div>
+          <div className="kpi-value">
+            {station.cod} <span className="kpi-unit">mg/L</span>
+          </div>
+        </div>
+        <div className="kpi-tile">
+          <div className="kpi-label">
+            BOD <button className="help-tip" onClick={onHelp}>?</button>
+          </div>
+          <div className="kpi-value">
+            {station.bod != null ? station.bod.toFixed(1) : "—"} <span className="kpi-unit">mg/L</span>
+          </div>
+        </div>
+        <div className="kpi-tile">
+          <div className="kpi-label">
+            TSS <button className="help-tip" onClick={onHelp}>?</button>
+          </div>
+          <div className="kpi-value">
+            {station.tss} <span className="kpi-unit">mg/L</span>
+          </div>
         </div>
       </div>
 
-      <Button type="button" className="mt-4 h-14 w-full text-lg" onClick={onOpenDetails}>
-        View more details <ArrowRight className="size-5" />
-      </Button>
-    </Card>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  unit,
-  note,
-  good,
-}: {
-  label: string;
-  value: string;
-  unit: string;
-  note: string;
-  good: boolean;
-}) {
-  return (
-    <div className="rounded-2xl border border-[#6d4dff]/25 bg-[#12142b] px-4 py-3">
-      <p className="text-base font-medium text-white/70">{label}</p>
-      <p className="mt-1.5 text-2xl leading-none font-semibold tracking-tight">
-        {value}
-        {unit && <span className="ml-1 text-sm font-medium text-white/45">{unit}</span>}
-      </p>
-      <p className={`mt-2 text-xs ${good ? "text-emerald-300" : "text-[#f0a05a]"}`}>{note}</p>
-    </div>
-  );
-}
-
-function WqiTrend({ values, tone }: { values: number[]; tone: Station["trend"] }) {
-  if (values.length < 2) return null;
-  const width = 320;
-  const height = 120;
-  const min = Math.min(...values) - 2;
-  const max = Math.max(...values) + 2;
-  const span = max - min || 1;
-  const xAt = (index: number) => (index / (values.length - 1)) * width;
-  const yAt = (value: number) => height - ((value - min) / span) * (height - 18) - 8;
-  const line = values.map((value, index) => `${index === 0 ? "M" : "L"}${xAt(index).toFixed(1)},${yAt(value).toFixed(1)}`).join(" ");
-  const area = `${line} L${width.toFixed(1)},${height} L0,${height} Z`;
-  const color = tone === "worsening" ? "#f0a05a" : tone === "improving" ? "#34d399" : "#93c5fd";
-
-  return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="mt-2 h-36 w-full" role="img" aria-label="WQI trend">
-      <path d={area} fill={color} opacity="0.18" />
-      <path d={line} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
-      <circle cx={xAt(values.length - 1)} cy={yAt(values[values.length - 1])} r="4.5" fill={color} />
-    </svg>
+      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+        <button className="pill-btn primary" style={{ flex: "1", justifyContent: "center" }} onClick={onCompare}>
+          Compare flow path →
+        </button>
+        <button className="pill-btn" style={{ flex: "1", justifyContent: "center" }} onClick={() => onArchive(station.id)}>
+          View records →
+        </button>
+      </div>
+    </>
   );
 }

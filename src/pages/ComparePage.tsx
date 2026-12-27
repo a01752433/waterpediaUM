@@ -1,860 +1,419 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { ClassMark, LineChart } from "../components/Charts";
+import { useMemo, useState } from "react";
 import { FLOW_PATH, stationColor, stations } from "../data/mock";
-import type { SamplePoint, Station } from "../data/types";
-import { downloadText, formatDate } from "../lib/format";
+import type { Station } from "../data/types";
+import { downloadText, formatMonth } from "../lib/format";
 import { useApp } from "../state";
 
-type Metric = "wqi" | "do" | "nh3" | "cod";
-type View = Metric | "all";
+type Metric = "wqi" | "do" | "nh3" | "cod" | "bod";
 
-type MetricMeta = {
-  label: string;
-  full: string;
-  unit: string;
-  min: number;
-  max: number;
-  better: "higher" | "lower";
-  thresholds: { value: number; label: string }[];
-};
-
-const METRIC_ORDER: Metric[] = ["wqi", "do", "nh3", "cod"];
-
-const METRICS: Record<Metric, MetricMeta> = {
+const metricMeta: Record<
+  Metric,
+  { label: string; min: number; max: number; ticks: number[]; threshold: number; thLabel: string; unit: string }
+> = {
   wqi: {
     label: "WQI",
-    full: "Water Quality Index",
-    unit: "index",
-    min: 30,
-    max: 100,
-    better: "higher",
-    thresholds: [
-      { value: 76.5, label: "Class II · 76.5" },
-      { value: 51.9, label: "Class III · 51.9" },
-    ],
+    min: 30, max: 100, ticks: [30, 50, 70, 90, 100],
+    threshold: 76.5, thLabel: "76.5 Class II", unit: "",
   },
   do: {
-    label: "DO",
-    full: "Dissolved oxygen",
-    unit: "mg/L",
-    min: 0,
-    max: 10,
-    better: "higher",
-    thresholds: [
-      { value: 5, label: "Class II · 5 mg/L" },
-      { value: 3, label: "Class III · 3 mg/L" },
-    ],
+    label: "DO (mg/L)",
+    min: 0, max: 10, ticks: [0, 2.5, 5, 7.5, 10],
+    threshold: 5.0, thLabel: "5.0 mg/L", unit: "mg/L",
   },
   nh3: {
-    label: "NH₃-N",
-    full: "Ammoniacal nitrogen",
-    unit: "mg/L",
-    min: 0,
-    max: 1.5,
-    better: "lower",
-    thresholds: [
-      { value: 0.3, label: "Class II · 0.3 mg/L" },
-      { value: 0.9, label: "Class III · 0.9 mg/L" },
-    ],
+    label: "NH₃-N (mg/L)",
+    min: 0, max: 2, ticks: [0, 0.5, 1, 1.5, 2],
+    threshold: 0.3, thLabel: "0.3 mg/L", unit: "mg/L",
   },
   cod: {
-    label: "COD",
-    full: "Chemical oxygen demand",
-    unit: "mg/L",
-    min: 0,
-    max: 90,
-    better: "lower",
-    thresholds: [
-      { value: 25, label: "Class II · 25 mg/L" },
-      { value: 50, label: "Class III · 50 mg/L" },
-    ],
+    label: "COD (mg/L)",
+    min: 0, max: 90, ticks: [0, 22.5, 45, 67.5, 90],
+    threshold: 25, thLabel: "25 mg/L", unit: "mg/L",
+  },
+  bod: {
+    label: "BOD (mg/L)",
+    min: 0, max: 10, ticks: [0, 2.5, 5, 7.5, 10],
+    threshold: 3.0, thLabel: "3.0 mg/L", unit: "mg/L",
   },
 };
 
-const VIEW_OPTIONS: { key: View; label: string }[] = [
-  ...METRIC_ORDER.map((metric) => ({ key: metric as View, label: METRICS[metric].label })),
-  { key: "all", label: "All four" },
-];
-
-function mean(values: number[]): number {
-  if (values.length === 0) return Number.NaN;
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function median(values: number[]): number {
-  if (values.length === 0) return Number.NaN;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
-}
-
-function metricValue(point: SamplePoint | undefined, metric: Metric): number | null {
+function metricValue(station: Station, metric: Metric, index: number): number | null {
+  const point = station.series[index];
   if (!point) return null;
-  const value = metric === "wqi" ? point.wqi : metric === "do" ? point.do : metric === "nh3" ? point.nh3 : point.cod;
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+  if (metric === "wqi") return point.wqi;
+  if (metric === "do") return point.do;
+  if (metric === "nh3") return point.nh3;
+  if (metric === "bod") return point.bod;
+  return point.cod;
 }
 
-function formatNumber(value: number): string {
-  return Number.isFinite(value) ? value.toFixed(1) : "—";
-}
-
-const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function monthLabel(iso: string): string {
-  const month = Number(iso.slice(5, 7)) - 1;
-  return MONTH_LABELS[month] + " " + iso.slice(2, 4);
-}
-
-function escapeXml(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-function csvCell(value: string | number): string {
-  const text = String(value);
-  return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
-}
-
-function saveBlob(filename: string, blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-type StationStats = {
-  station: Station;
-  byDate: Map<string, SamplePoint>;
-  values: number[];
-  missing: string[];
-  mean: number;
-  median: number;
-  min: number;
-  max: number;
-  monsoon: number;
-  dry: number;
-  transition: number;
-};
-
-function statsFor(station: Station, metric: Metric, timeline: string[]): StationStats {
-  const byDate = new Map(station.series.map((point) => [point.date, point]));
-  const values: number[] = [];
-  timeline.forEach((date) => {
-    const value = metricValue(byDate.get(date), metric);
-    if (value != null) values.push(value);
-  });
-  const seasonMean = (season: SamplePoint["season"]) => {
-    const seasonValues = station.series
-      .filter((point) => point.season === season)
-      .map((point) => metricValue(point, metric))
-      .filter((value): value is number => value != null);
-    return mean(seasonValues);
-  };
-  return {
-    station,
-    byDate,
-    values,
-    missing: timeline.filter((date) => !byDate.has(date)),
-    mean: mean(values),
-    median: median(values),
-    min: values.length ? Math.min(...values) : Number.NaN,
-    max: values.length ? Math.max(...values) : Number.NaN,
-    monsoon: seasonMean("Monsoon"),
-    dry: seasonMean("Dry"),
-    transition: seasonMean("Transition"),
-  };
-}
+const mean = (values: number[]) => (values.length ? values.reduce((s, v) => s + v, 0) / values.length : 0);
 
 export function ComparePage() {
-  const { compareIds, toggleCompare, setCompare, toast } = useApp();
-  const [view, setView] = useState<View>("all");
-  const [searchParams, setSearchParams] = useSearchParams();
-  const didInit = useRef(false);
+  const { toast } = useApp();
+  const [active, setActive] = useState<string[]>(FLOW_PATH);
+  const [metric, setMetric] = useState<Metric>("do");
 
-  const chosen = useMemo(
-    () =>
-      compareIds
-        .map((id) => stations.find((station) => station.id === id))
-        .filter((station): station is Station => Boolean(station)),
-    [compareIds],
+  const activeStations = useMemo(
+    () => stations.filter((s) => active.includes(s.id)),
+    [active],
   );
 
-  // Open a shared link such as /compare?stations=GB-01,GB-04,VL-01 in the same order.
-  useEffect(() => {
-    if (didInit.current) return;
-    didInit.current = true;
-    const raw = searchParams.get("stations");
-    if (!raw) return;
-    const ids = raw
-      .split(",")
-      .map((id) => id.trim())
-      .filter((id) => stations.some((station) => station.id === id));
-    if (ids.length > 0) setCompare(ids);
-  }, [searchParams, setCompare]);
-
-  // Keep the address bar in sync so the comparison can be bookmarked or shared.
-  useEffect(() => {
-    const next = compareIds.join(",");
-    const current = searchParams.get("stations") ?? "";
-    if (next === current) return;
-    const params = new URLSearchParams(searchParams);
-    if (next) params.set("stations", next);
-    else params.delete("stations");
-    setSearchParams(params, { replace: true });
-  }, [compareIds, searchParams, setSearchParams]);
-
-  const timeline = useMemo(() => {
-    const dates = new Set<string>();
-    chosen.forEach((station) => station.series.forEach((point) => dates.add(point.date)));
-    return Array.from(dates).sort();
-  }, [chosen]);
-
-  const seriesMaps = useMemo(
-    () =>
-      new Map(
-        chosen.map((station) => [station.id, new Map(station.series.map((point) => [point.date, point]))]),
-      ),
-    [chosen],
-  );
-
-  const labels = useMemo(() => timeline.map((date) => monthLabel(date)), [timeline]);
-
-  const tableView: Metric = view === "all" ? "wqi" : view;
-  const rows = useMemo(
-    () => chosen.map((station) => statsFor(station, tableView, timeline)),
-    [chosen, tableView, timeline],
-  );
-
-  const coverage = useMemo(
-    () =>
-      chosen.map((station) => {
-        const dates = new Set(station.series.map((point) => point.date));
-        return { station, dates, missing: timeline.filter((date) => !dates.has(date)) };
-      }),
-    [chosen, timeline],
-  );
-
-  const buildLines = (metric: Metric) =>
-    chosen.map((station) => {
-      const byDate = seriesMaps.get(station.id);
-      return {
-        id: station.id,
-        label: station.id,
-        color: stationColor[station.id],
-        values: timeline.map((date) => metricValue(byDate?.get(date), metric)),
-      };
-    });
-
-  const coverageColumns = "150px repeat(" + Math.max(timeline.length, 1) + ", minmax(0, 1fr)) 68px";
-
-  const copyLink = async () => {
-    const ids = compareIds.join(",");
-    const url = window.location.origin + "/compare" + (ids ? "?stations=" + ids : "");
-    try {
-      await navigator.clipboard.writeText(url);
-      toast("Share link copied. It reopens this exact comparison.");
-      return;
-    } catch {
-      // Clipboard API can be blocked outside a secure context; fall back to the old selection trick.
-    }
-    const area = document.createElement("textarea");
-    area.value = url;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.top = "-1000px";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    let copied = false;
-    try {
-      copied = document.execCommand("copy");
-    } catch {
-      copied = false;
-    }
-    area.remove();
-    toast(copied ? "Share link copied. It reopens this exact comparison." : "Share this link: " + url);
-  };
-
-  const downloadCsv = () => {
-    const header = [
-      "station_id",
-      "station_name",
-      "station_role",
-      "water_body",
-      "metric",
-      "unit",
-      "shared_dates",
-      "n_samples",
-      "first_date",
-      "last_date",
-      "mean",
-      "median",
-      "min",
-      "max",
-      "monsoon_mean",
-      "dry_mean",
-      "transition_mean",
-      "missing_dates",
-      "completeness_pct",
-      "nwqs_class",
-    ];
-    const lines: string[] = [header.join(",")];
-    chosen.forEach((station) => {
-      METRIC_ORDER.forEach((metric) => {
-        const stats = statsFor(station, metric, timeline);
-        lines.push(
-          [
-            station.id,
-            station.name,
-            station.role,
-            station.waterBody,
-            METRICS[metric].label,
-            METRICS[metric].unit,
-            timeline.length,
-            stats.values.length,
-            timeline[0] ?? "",
-            timeline[timeline.length - 1] ?? "",
-            formatNumber(stats.mean),
-            formatNumber(stats.median),
-            formatNumber(stats.min),
-            formatNumber(stats.max),
-            formatNumber(stats.monsoon),
-            formatNumber(stats.dry),
-            formatNumber(stats.transition),
-            stats.missing.map((date) => formatDate(date)).join(" "),
-            station.completeness,
-            station.klass,
-          ]
-            .map(csvCell)
-            .join(","),
-        );
-      });
-    });
-    downloadText("waterpedia-comparison.csv", "\uFEFF" + lines.join("\n"), "text/csv;charset=utf-8");
-    toast("Comparison table downloaded: " + chosen.length + " stations × 4 parameters.");
-  };
-
-  const downloadPng = async () => {
-    const host = document.getElementById("compare-chart");
-    if (!host) return;
-    const svgs = Array.from(host.querySelectorAll<SVGSVGElement>("svg.chart"));
-    if (svgs.length === 0) return;
-
-    const width = 1180;
-    const headerHeight = 48;
-    const headingHeight = 22;
-    const gap = 12;
-    const exportMetrics = view === "all" ? METRIC_ORDER : [view];
-    const titles = exportMetrics.map(
-      (metric) =>
-        METRICS[metric].label +
-        " (" +
-        METRICS[metric].unit +
-        ") · " +
-        (METRICS[metric].better === "higher" ? "higher is better" : "lower is better"),
+  // Shared timeline from the longest series
+  const labels = useMemo(() => {
+    const longest = activeStations.reduce(
+      (best, station) => (station.series.length > best.length ? station.series : best),
+      activeStations[0]?.series ?? [],
     );
+    return longest.map((point) => formatMonth(point.date));
+  }, [activeStations]);
 
-    const panels = svgs.map((svg) => {
-      const box = svg.viewBox.baseVal;
-      return { svg, width: box.width, height: box.height };
-    });
-    const totalHeight =
-      headerHeight + panels.reduce((sum, panel) => sum + headingHeight + panel.height + gap, 0) - gap + 8;
-
-    let y = headerHeight;
-    let body = "";
-    panels.forEach((panel, index) => {
-      const title = titles[index] ?? "";
-      body +=
-        '<text x="10" y="' +
-        (y + 15) +
-        '" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="600" fill="#14221f">' +
-        escapeXml(title) +
-        "</text>";
-      y += headingHeight;
-      body += '<g transform="translate(0 ' + y + ')">' + panel.svg.innerHTML + "</g>";
-      y += panel.height + gap;
-    });
-
-    const subtitle =
-      chosen.map((station) => station.id).join(" · ") +
-      " — " +
-      timeline.length +
-      " sampling dates, " +
-      formatDate(timeline[0]) +
-      " to " +
-      formatDate(timeline[timeline.length - 1]);
-
-    const styleLines = [
-      ".chart-grid{stroke:#e7dfd0}",
-      ".chart-tick{fill:#5d6b66;font-size:11px;font-family:'Segoe UI',Arial,sans-serif}",
-      ".chart-threshold{stroke:#b4332a;stroke-dasharray:4 4}",
-      ".chart-threshold-label{fill:#b4332a;font-size:11px;font-family:'Segoe UI',Arial,sans-serif;paint-order:stroke;stroke:#fffdf8;stroke-width:3px;stroke-linejoin:round}",
-    ];
-
-    const svgLines = [
-      '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-        width +
-        '" height="' +
-        totalHeight +
-        '" viewBox="0 0 ' +
-        width +
-        " " +
-        totalHeight +
-        '">',
-      '<rect width="100%" height="100%" fill="#fffdf8"/>',
-      "<style>" + styleLines.join("\n") + "</style>",
-      '<text x="10" y="22" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="600" fill="#14221f">waterpedia UM · multi-point comparison</text>',
-      '<text x="10" y="38" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" fill="#5d6b66">' +
-        escapeXml(subtitle) +
-        "</text>",
-      body,
-      "</svg>",
-    ];
-    const svgText = svgLines.join("\n");
-
-    try {
-      const svgBlob = new Blob([svgText], { type: "image/svg+xml;charset=utf-8" });
-      const url = URL.createObjectURL(svgBlob);
-      const image = new Image();
-      await new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve();
-        image.onerror = () => reject(new Error("svg render failed"));
-        image.src = url;
-      });
-      const scale = 2;
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(width * scale);
-      canvas.height = Math.round(totalHeight * scale);
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("canvas unavailable");
-      context.fillStyle = "#fffdf8";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.scale(scale, scale);
-      context.drawImage(image, 0, 0, width, totalHeight);
-      URL.revokeObjectURL(url);
-      canvas.toBlob((blob) => {
-        if (!blob) return;
-        saveBlob("waterpedia-comparison.png", blob);
-        toast("Chart exported as a 2× PNG for reports and slides.");
-      }, "image/png");
-    } catch {
-      toast("The chart could not be exported. Try a screenshot instead.");
+  const toggleStation = (id: string) => {
+    if (active.includes(id)) {
+      if (active.length === 1) {
+        toast("Keep at least one station active.");
+        return;
+      }
+      setActive((current) => current.filter((x) => x !== id));
+    } else {
+      setActive((current) => [...current, id]);
     }
   };
 
   const loadFlowPath = () => {
-    setCompare(FLOW_PATH);
-    setView("all");
-    toast("Flow path loaded: " + FLOW_PATH.length + " points, upstream wetland to downstream lake.");
+    setActive(FLOW_PATH);
+    toast("Loaded flow path (GB-01 → VL-04)");
   };
 
-  const loadWaterBody = (body: Station["waterBody"]) => {
-    setCompare(stations.filter((station) => station.waterBody === body).map((station) => station.id));
+  const downloadChartSVG = () => {
+    const svg = document.querySelector("#compareChartSvg");
+    if (svg) {
+      downloadText(`waterpedia-compare-${metric}.svg`, svg.outerHTML, "image/svg+xml");
+      toast(`Downloaded waterpedia-compare-${metric}.svg`);
+    }
   };
 
-  const wetland = stations.filter((station) => station.waterBody === "UM Green Belt wetland");
-  const lake = stations.filter((station) => station.waterBody === "Varsity Lake");
-  const lastIndex = chosen.length - 1;
+  const downloadComparisonCSV = () => {
+    const rows: string[][] = [["Station", "Month", "Parameter", "Value"]];
+    activeStations.forEach((s) => {
+      labels.forEach((label, i) => {
+        const v = metricValue(s, metric, i);
+        rows.push([s.id, label, metric, v == null ? "" : String(v)]);
+      });
+    });
+    downloadText(
+      `waterpedia-compare-${metric}.csv`,
+      rows.map((r) => r.join(",")).join("\n"),
+      "text/csv",
+    );
+    toast(`Downloaded waterpedia-compare-${metric}.csv`);
+  };
 
   return (
-    <section className="page">
-      <div className="page-intro">
+    <section aria-label="Compare Stations">
+      <div className="compare-header">
         <div>
-          <p className="eyebrow">Page 3 · multi-point &amp; flow-path comparison</p>
-          <h1>Compare stations</h1>
-          <p className="lede">
-            Follow water from the Green Belt wetland into Varsity Lake, or line up any campus points on one shared
-            timeline. Every chart, season average, and export below uses the same selected stations.
+          <div className="section-eyebrow">Flow Path &amp; Multi-Station Analysis</div>
+          <h1 style={{ fontSize: "28px" }}>Compare stations</h1>
+          <p style={{ color: "var(--muted)", marginTop: "4px" }}>
+            Follow water from the UM Green Belt wetland into Varsity Lake on one shared timeline (Sept 2025 – Nov 2026).
           </p>
         </div>
-        <div className="compare-actions">
-          <button type="button" className="btn" onClick={copyLink} disabled={chosen.length === 0}>
-            Copy share link
-          </button>
-          <button type="button" className="btn primary" onClick={loadFlowPath}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+          <button className="pill-btn primary" onClick={loadFlowPath}>
             Load flow path
+          </button>
+          <button
+            className="pill-btn dashed"
+            onClick={() => toast("Auto PDF Brief is scoped under Future Enhancements (Week 12 report).")}
+          >
+            Auto PDF Brief (Future Scope)
           </button>
         </div>
       </div>
 
-      <article className="card selector-card">
-        <header className="card-head">
-          <div>
-            <p className="eyebrow">Multi-station selector</p>
-            <h2>Flow path &amp; sample points</h2>
-          </div>
-          <div className="preset-row">
-            <button type="button" className="btn" onClick={() => loadWaterBody("UM Green Belt wetland")}>
-              Wetland only
-            </button>
-            <button type="button" className="btn" onClick={() => loadWaterBody("Varsity Lake")}>
-              Lake only
-            </button>
-            <button type="button" className="btn" onClick={() => setCompare([])} disabled={chosen.length === 0}>
-              Clear
-            </button>
-          </div>
-        </header>
+      {/* Station toggle pills */}
+      <div className="chip-row">
+        {stations.map((s) => (
+          <button
+            key={s.id}
+            className={`station-pill${active.includes(s.id) ? " active" : ""}`}
+            onClick={() => toggleStation(s.id)}
+          >
+            <span className="dot" style={{ background: stationColor[s.id], opacity: active.includes(s.id) ? 1 : 0.35 }} />
+            <strong style={{ color: "var(--text)" }}>{s.id}</strong> {s.name}
+          </button>
+        ))}
+      </div>
 
-        {chosen.length > 0 ? (
-          <ol className="flow-lane" aria-label="Selected points in comparison order">
-            {chosen.map((station, index) => (
-              <li className="flow-item" key={station.id}>
-                {index > 0 && (
-                  <span className="flow-arrow" aria-hidden="true">
-                    →
-                  </span>
-                )}
-                <span className="flow-step" style={{ borderColor: stationColor[station.id] + "66" }}>
-                  <span className="flow-index">{index + 1}</span>
-                  <button
-                    type="button"
-                    onClick={() => toggleCompare(station.id)}
-                    aria-label={"Remove " + station.id + " from the comparison"}
-                    title="Remove from comparison"
-                  >
-                    <i style={{ background: stationColor[station.id] }} />
-                    <b>{station.id}</b>
-                    <small>{station.role}</small>
-                    <span className="flow-remove" aria-hidden="true">
-                      ×
-                    </span>
-                  </button>
-                  {index === 0 && <em className="flow-tag">upstream</em>}
-                  {index === lastIndex && index > 0 && <em className="flow-tag">downstream</em>}
-                </span>
-              </li>
+      {/* Parameter switcher & Chart card */}
+      <div className="card chart-card">
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            marginBottom: "14px",
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+            {(Object.keys(metricMeta) as Metric[]).map((key) => (
+              <button
+                key={key}
+                className={`pill-btn${metric === key ? " active" : ""}`}
+                onClick={() => setMetric(key)}
+              >
+                {metricMeta[key].label}
+              </button>
             ))}
-          </ol>
-        ) : (
-          <p className="hint">No points selected yet. Pick two or more below, or load the flow-path preset.</p>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "12px", color: "var(--muted)" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+              <span
+                style={{
+                  width: "14px",
+                  height: "10px",
+                  borderRadius: "3px",
+                  background: "var(--monsoon-band)",
+                  border: "1px solid var(--border-strong)",
+                  display: "inline-block",
+                }}
+              />
+              NE Monsoon (Nov–Mar)
+            </span>
+            <span>Sept 2025 – Nov 2026</span>
+          </div>
+        </div>
+
+        {/* Contextual Nov 2025 BOD banner (shown ONLY for WQI or BOD — F-11) */}
+        {(metric === "wqi" || metric === "bod") && (
+          <div className="alert-box" style={{ marginBottom: "14px" }}>
+            <span style={{ fontSize: "16px" }}>⚠️</span>
+            <div style={{ fontSize: "12.5px" }}>
+              <strong>Missing BOD Reading (Nov 2025):</strong> November 2025 is retained in the WQI timeline, but BOD
+              was not measured in the lab that month. Exclude Nov 2025 from BOD trend comparisons and model training.
+            </div>
+          </div>
         )}
 
-        <div className="picker-grid">
-          <section className="picker-group">
-            <header>
-              <h3>UM Green Belt wetland</h3>
-              <span>Upstream · treatment cells</span>
-            </header>
-            <div className="chip-row">
-              {wetland.map((station) => {
-                const on = compareIds.includes(station.id);
-                return (
-                  <button
-                    key={station.id}
-                    type="button"
-                    className={"chip" + (on ? " is-on" : "")}
-                    aria-pressed={on}
-                    onClick={() => toggleCompare(station.id)}
-                    title={
-                      station.name +
-                      " · NWQS Class " +
-                      station.klass +
-                      " · " +
-                      station.completeness +
-                      "% complete"
-                    }
-                  >
-                    <i style={{ background: stationColor[station.id] }} />
-                    {station.id}
-                    <small>{station.short}</small>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-          <section className="picker-group">
-            <header>
-              <h3>Varsity Lake</h3>
-              <span>Downstream · lake basins</span>
-            </header>
-            <div className="chip-row">
-              {lake.map((station) => {
-                const on = compareIds.includes(station.id);
-                return (
-                  <button
-                    key={station.id}
-                    type="button"
-                    className={"chip" + (on ? " is-on" : "")}
-                    aria-pressed={on}
-                    onClick={() => toggleCompare(station.id)}
-                    title={
-                      station.name +
-                      " · NWQS Class " +
-                      station.klass +
-                      " · " +
-                      station.completeness +
-                      "% complete"
-                    }
-                  >
-                    <i style={{ background: stationColor[station.id] }} />
-                    {station.id}
-                    <small>{station.short}</small>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+        <div className="chart-wrap">
+          <CompareChartSvg
+            metric={metric}
+            stations={activeStations}
+            labels={labels}
+          />
         </div>
-        <p className="hint">
-          The flow preset orders points from the wetland inlet to the south basin. Click a point again to remove it;
-          the order of the selected points is preserved in the charts, the table, and the exports.
-        </p>
-      </article>
 
-      {chosen.length < 2 ? (
-        <div className="card empty-card">
-          <h2>Pick at least two stations</h2>
-          <p>
-            A comparison needs two or more points. Use the chips above, or load the flow-path preset to jump straight
-            to the wetland-to-lake sequence.
-          </p>
-          <div className="card-actions">
-            <button type="button" className="btn primary" onClick={loadFlowPath}>
-              Load flow path · {FLOW_PATH.length} points
+        <div className="legend-grid">
+          {stations.map((s) => (
+            <button
+              key={s.id}
+              className={`legend-toggle${active.includes(s.id) ? "" : " off"}`}
+              onClick={() => toggleStation(s.id)}
+            >
+              <span className="dot" style={{ background: stationColor[s.id] }} />
+              <span>
+                <strong>{s.id}</strong> {s.name}
+              </span>
             </button>
-            <button type="button" className="btn" onClick={() => setCompare(["GB-01", "VL-01"])}>
-              Compare inlet → lake inlet
-            </button>
+          ))}
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "10px",
+            marginTop: "16px",
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+            <button className="pill-btn" onClick={downloadChartSVG}>↓ Download chart SVG</button>
+            <button className="pill-btn" onClick={downloadComparisonCSV}>↓ Download comparison CSV</button>
           </div>
+          <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
+            Linear equal-interval Y-axis · Threshold pill placed clear of curves
+          </span>
         </div>
-      ) : (
-        <>
-          <article className="card">
-            <header className="card-head">
-              <div>
-                <p className="eyebrow">
-                  {chosen.length} stations · {timeline.length} sampling dates · one timeline
-                </p>
-                <h2>Synchronised overlay</h2>
-              </div>
-              <div className="segmented" role="group" aria-label="Parameter shown in the overlay">
-                {VIEW_OPTIONS.map((option) => (
-                  <button
-                    key={option.key}
-                    type="button"
-                    aria-pressed={view === option.key}
-                    onClick={() => setView(option.key)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </header>
+      </div>
 
-            <div id="compare-chart" className="chart-stack">
-              {(view === "all" ? METRIC_ORDER : [view]).map((metric) => (
-                <section className="metric-panel" key={metric}>
-                  <div className="metric-head">
-                    <strong>
-                      {METRICS[metric].label} <span>· {METRICS[metric].full}</span>
-                    </strong>
-                    <span>
-                      {METRICS[metric].unit} ·{" "}
-                      {METRICS[metric].better === "higher" ? "higher is better" : "lower is better"}
-                    </span>
-                  </div>
-                  <LineChart
-                    labels={labels}
-                    lines={buildLines(metric)}
-                    min={METRICS[metric].min}
-                    max={METRICS[metric].max}
-                    thresholds={METRICS[metric].thresholds}
-                    width={1180}
-                    height={view === "all" ? 168 : 300}
-                  />
-                </section>
-              ))}
-            </div>
-
-            <ul className="inline-legend">
-              {chosen.map((station) => (
-                <li key={station.id}>
-                  <i style={{ background: stationColor[station.id] }} />
-                  <Link className="legend-id" to={"/station/" + station.id}>
-                    {station.id}
-                  </Link>
-                  <span className="legend-name">{station.name}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="chart-note">
-              Dashed red lines are DOE NWQS Class II and Class III limits, so a crossing shows exactly where water
-              quality degrades. Units differ between parameters, so each panel keeps its own y-axis while sharing the
-              same x-axis and dates.
-            </p>
-
-            <div className="card-actions">
-              <button type="button" className="btn" onClick={downloadPng}>
-                Download chart PNG · 2×
-              </button>
-              <button type="button" className="btn" onClick={downloadCsv}>
-                Download comparison CSV
-              </button>
-              <span className="hint">
-                PNG is publication-ready; the CSV opens in Excel with one row per station and parameter.
-              </span>
-            </div>
-          </article>
-
-          <article className="card">
-            <header className="card-head">
-              <div>
-                <p className="eyebrow">Data completeness alignment</p>
-                <h2>Shared sampling window</h2>
-              </div>
-              <p className="window-pill">
-                {formatDate(timeline[0])} → {formatDate(timeline[timeline.length - 1])}
-              </p>
-            </header>
-
-            <div className="coverage-scroll">
-              <div className="coverage-row cov-head" style={{ gridTemplateColumns: coverageColumns }}>
-                <span>Point</span>
-                {timeline.map((date) => (
-                  <span key={date}>{monthLabel(date)}</span>
-                ))}
-                <span>Samples</span>
-              </div>
-              {coverage.map(({ station, dates, missing }) => (
-                <div className="coverage-row" key={station.id} style={{ gridTemplateColumns: coverageColumns }}>
-                  <span className="cov-name">
-                    {station.id}
-                    <small>{station.completeness}% complete</small>
-                  </span>
-                  {timeline.map((date) =>
-                    dates.has(date) ? (
-                      <span
-                        key={date}
-                        className="cov-cell"
-                        style={{ background: stationColor[station.id] }}
-                        title={station.id + " · " + formatDate(date) + " · sampled"}
-                      />
-                    ) : (
-                      <span
-                        key={date}
-                        className="cov-cell is-empty"
-                        title={station.id + " · " + formatDate(date) + " · no sample"}
-                      />
+      {/* Seasonal summary table */}
+      <div className="card table-wrap">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Station</th>
+              <th>Class</th>
+              <th>Mean</th>
+              <th>Median</th>
+              <th>Min</th>
+              <th>Max</th>
+              <th>Monsoon (Nov–Mar)</th>
+              <th>Dry (Apr–Oct)</th>
+              <th>Completeness</th>
+            </tr>
+          </thead>
+          <tbody>
+            {activeStations.map((s) => {
+              const values = s.series
+                .map((p) =>
+                  metric === "wqi" ? p.wqi : metric === "do" ? p.do : metric === "nh3" ? p.nh3 : metric === "bod" ? p.bod : p.cod,
+                )
+                .filter((v): v is number => v != null);
+              const sorted = [...values].sort((a, b) => a - b);
+              const season = (name: "Monsoon" | "Dry") =>
+                mean(
+                  s.series
+                    .filter((p) => p.season === name)
+                    .map((p) =>
+                      metric === "wqi" ? p.wqi : metric === "do" ? p.do : metric === "nh3" ? p.nh3 : metric === "bod" ? p.bod ?? 0 : p.cod,
                     ),
-                  )}
-                  <span className="cov-count">
-                    {timeline.length - missing.length}/{timeline.length}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <p className="cov-legend">
-              <span>
-                <i style={{ background: "var(--lagoon)" }} /> Sampled on that date
-              </span>
-              <span>
-                <i style={{ background: "var(--card)", border: "1px dashed var(--line)" }} /> No sample · excluded from
-                means
-              </span>
-            </p>
-
-            <ul className="gap-list">
-              {coverage
-                .filter((item) => item.missing.length > 0)
-                .map((item) => (
-                  <li key={item.station.id}>
-                    <strong>{item.station.id}</strong>
-                    <span>
-                      has no sample on {item.missing.map((date) => formatDate(date)).join(", ")} — {item.missing.length}{" "}
-                      of {timeline.length} dates are excluded from its means and season averages.
+                );
+              return (
+                <tr key={s.id}>
+                  <td>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "7px" }}>
+                      <span className="dot" style={{ background: stationColor[s.id] }} />
+                      <strong>{s.id}</strong> <span style={{ color: "var(--muted)" }}>{s.name}</span>
                     </span>
-                  </li>
-                ))}
-              {coverage.every((item) => item.missing.length === 0) && (
-                <li>
-                  <strong>Aligned</strong>
-                  <span>Every selected point has a sample on all {timeline.length} shared dates.</span>
-                </li>
-              )}
-            </ul>
-
-            <p className="flag-note">
-              BOD is not overlaid: BOD was not measured in November 2025 at any point, so it is left out of this
-              comparison rather than compared on unequal footing. WQI, DO, NH₃-N and COD each have a value on all{" "}
-              {timeline.length} dates for {coverage.filter((item) => item.missing.length === 0).length} of the{" "}
-              {chosen.length} points.
-            </p>
-          </article>
-
-          <article className="card card-flush">
-            <header className="card-head">
-              <div>
-                <p className="eyebrow">Side-by-side statistics · {METRICS[tableView].label}</p>
-                <h2>{METRICS[tableView].label} seasonal matrix</h2>
-              </div>
-              <p className="hint">
-                Monsoon Nov–Mar · Dry Jun–Sep · Transition Apr–May &amp; Oct
-                {view === "all" ? " · switch the overlay to change the parameter" : ""}
-              </p>
-            </header>
-            <div className="table-scroll">
-              <table className="compare-table">
-                <thead>
-                  <tr>
-                    <th>Station</th>
-                    <th>Class</th>
-                    <th>n</th>
-                    <th>Mean</th>
-                    <th>Median</th>
-                    <th>Min</th>
-                    <th>Max</th>
-                    <th>Monsoon</th>
-                    <th>Dry</th>
-                    <th>Transition</th>
-                    <th>Δ upstream</th>
-                    <th>Complete</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row, index) => {
-                    const upstream = rows[0]?.mean ?? Number.NaN;
-                    const delta = row.mean - upstream;
-                    const good = METRICS[tableView].better === "higher" ? delta > 0 : delta < 0;
-                    return (
-                      <tr key={row.station.id}>
-                        <td>
-                          <Link to={"/station/" + row.station.id}>{row.station.id}</Link>
-                          <small>{row.station.name}</small>
-                        </td>
-                        <td>
-                          <ClassMark value={row.station.klass} />
-                        </td>
-                        <td className="num">{row.values.length}</td>
-                        <td className="num">{formatNumber(row.mean)}</td>
-                        <td className="num">{formatNumber(row.median)}</td>
-                        <td className="num">{formatNumber(row.min)}</td>
-                        <td className="num">{formatNumber(row.max)}</td>
-                        <td className="num">{formatNumber(row.monsoon)}</td>
-                        <td className="num">{formatNumber(row.dry)}</td>
-                        <td className="num">{formatNumber(row.transition)}</td>
-                        <td className={"num " + (index === 0 ? "" : good ? "delta-good" : "delta-bad")}>
-                          {index === 0 ? <small>baseline</small> : (delta >= 0 ? "+" : "") + delta.toFixed(1)}
-                        </td>
-                        <td className="num">{row.station.completeness}%</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <p className="table-note">
-              Means and season averages use only dates where that point has a measurement, so a point with missing
-              months is never padded with zeros. Δ upstream compares each mean with the first point in the sequence —
-              useful for reading the flow path from the wetland to the lake.
-            </p>
-          </article>
-        </>
-      )}
+                  </td>
+                  <td>
+                    <span className={`class-badge class-${s.klass}`}>{s.klass}</span>
+                  </td>
+                  <td>{mean(values).toFixed(1)}</td>
+                  <td>{sorted.length ? sorted[Math.floor(sorted.length / 2)].toFixed(1) : "—"}</td>
+                  <td>{values.length ? Math.min(...values).toFixed(1) : "—"}</td>
+                  <td>{values.length ? Math.max(...values).toFixed(1) : "—"}</td>
+                  <td>{season("Monsoon").toFixed(1)}</td>
+                  <td>{season("Dry").toFixed(1)}</td>
+                  <td>{s.completeness}%</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </section>
+  );
+}
+
+/* ============================================================
+   Comparison chart (equal linear Y-axis — F-04, F-05)
+   ============================================================ */
+function CompareChartSvg({
+  metric,
+  stations: chosen,
+  labels,
+}: {
+  metric: Metric;
+  stations: Station[];
+  labels: string[];
+}) {
+  const cfg = metricMeta[metric];
+  const padL = 58, padR = 96, padT = 24, padB = 46;
+  const W = 920 - padL - padR;
+  const H = 340 - padT - padB;
+  const xAt = (i: number) => padL + (i / Math.max(labels.length - 1, 1)) * W;
+  const yAt = (v: number) => padT + H - ((v - cfg.min) / (cfg.max - cfg.min)) * H;
+
+  // NE Monsoon band: Nov 25 – Mar 26 (indexes 2..6 on the 15-month timeline)
+  const mx1 = xAt(2);
+  const mx2 = xAt(6);
+  const ty = yAt(cfg.threshold);
+
+  return (
+    <svg
+      id="compareChartSvg"
+      viewBox="0 0 920 340"
+      style={{ width: "100%", minWidth: "680px", height: "auto", display: "block" }}
+    >
+      {/* Shaded NE Monsoon band */}
+      <rect x={mx1} y={padT} width={mx2 - mx1} height={H} fill="var(--monsoon-band)" />
+      <text x={(mx1 + mx2) / 2} y={padT + 14} textAnchor="middle" fill="var(--muted)" fontSize="10.5" fontWeight="600">
+        NE Monsoon
+      </text>
+
+      {/* Equal linear Y-axis ticks (F-04) */}
+      {cfg.ticks.map((t) => (
+        <g key={t}>
+          <line x1={padL} y1={yAt(t)} x2={padL + W} y2={yAt(t)} stroke="var(--border)" strokeWidth="1" />
+          <text x={padL - 10} y={yAt(t) + 4} textAnchor="end" fill="var(--muted)" fontSize="11.5" fontWeight="500">
+            {t}
+          </text>
+        </g>
+      ))}
+
+      {/* X-axis labels */}
+      {labels.map((m, i) =>
+        i % 2 === 0 ? (
+          <text key={`${m}-${i}`} x={xAt(i)} y={padT + H + 24} textAnchor="middle" fill="var(--muted)" fontSize="11.5">
+            {m}
+          </text>
+        ) : null,
+      )}
+
+      {/* Threshold dashed line + high-contrast pill clear of curves (F-05) */}
+      <line x1={padL} y1={ty} x2={padL + W} y2={ty} stroke="#DC2626" strokeWidth="1.8" strokeDasharray="6 4" />
+      <g transform={`translate(${padL + W + 6}, ${ty - 11})`}>
+        <rect width="84" height="22" rx="11" fill="#7F1D1D" />
+        <text x="42" y="15" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="700">
+          {cfg.thLabel}
+        </text>
+      </g>
+
+      {/* Station lines */}
+      {chosen.map((s) => {
+        let d = "";
+        let open = false;
+        s.series.forEach((_point, i) => {
+          const v = metricValue(s, metric, i);
+          if (v == null) {
+            open = false;
+            return;
+          }
+          d += `${open ? "L" : "M"}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)} `;
+          open = true;
+        });
+        return (
+          <g key={s.id}>
+            <path
+              d={d}
+              fill="none"
+              stroke={stationColor[s.id]}
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {s.series.map((_point, i) => {
+              const v = metricValue(s, metric, i);
+              if (v == null) return null;
+              return (
+                <circle key={i} cx={xAt(i)} cy={yAt(v)} r="4" fill={stationColor[s.id]} stroke="var(--card)" strokeWidth="1.5">
+                  <title>{`${s.id} · ${s.name} — ${labels[i]}: ${v} ${cfg.unit}`}</title>
+                </circle>
+              );
+            })}
+            {/* Gap annotation for stations with truncated series (VL-02) */}
+            {s.series.length < labels.length && s.series.length > 0 && (() => {
+              const gi = s.series.length - 1;
+              const gv = metricValue(s, metric, gi);
+              if (gv == null) return null;
+              return (
+                <g>
+                  <circle cx={xAt(gi)} cy={yAt(gv)} r="6" fill="none" stroke="#94A3B8" strokeWidth="2" strokeDasharray="3 2" />
+                  <text x={xAt(gi) + 8} y={yAt(gv) - 10} fill="var(--muted)" fontSize="10.5" fontWeight="600">
+                    Missing Jul–Nov 2026 (probe fault)
+                  </text>
+                </g>
+              );
+            })()}
+          </g>
+        );
+      })}
+    </svg>
   );
 }

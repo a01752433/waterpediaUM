@@ -1,0 +1,2184 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>waterpedia UM — Campus Water Quality Database &amp; Analytics</title>
+  <!-- Google Fonts with graceful system fallbacks -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    /* ============================================================
+       DESIGN TOKENS — UNIFIED DARK & LIGHT SYSTEM (F-01, F-02)
+       ============================================================ */
+    :root, [data-theme="dark"] {
+      --bg: #0E1614;
+      --card: #14201D;
+      --card-elevated: #1A2925;
+      --border: #253833;
+      --border-strong: #355049;
+      --text: #ECF4F2;
+      --muted: #9BB5AE;
+      --accent: #7CD4C4;
+      --accent-hover: #96DFD1;
+      --accent-text: #0C1D1A;
+      --accent-soft: rgba(124, 212, 196, 0.14);
+      --header-bg: rgba(14, 22, 20, 0.94);
+      --code-bg: #090F0D;
+      --code-text: #DCECE7;
+      --code-border: #1E302B;
+      --amber: #EE9B46;
+      --amber-text: #1B0F02;
+      --danger: #DC2626;
+      --danger-soft: rgba(220, 38, 38, 0.14);
+      --danger-pill-bg: #7F1D1D;
+      --danger-pill-text: #FFFFFF;
+      --monsoon-band: rgba(124, 212, 196, 0.08);
+      --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+      --map-bg: #0B1210;
+      --map-land: #13221E;
+      --map-water: #153A47;
+      --map-water-stroke: #2A6F85;
+      --map-wetland: #17342B;
+      --map-grid: #1B2C27;
+    }
+
+    [data-theme="light"] {
+      --bg: #F4F7F6;
+      --card: #FFFFFF;
+      --card-elevated: #EDF3F1;
+      --border: #CBD8D4;
+      --border-strong: #9EB5AE;
+      --text: #11211D;
+      --muted: #445E57;
+      --accent: #0F6A5D;
+      --accent-hover: #0B554A;
+      --accent-text: #FFFFFF;
+      --accent-soft: rgba(15, 106, 93, 0.10);
+      --header-bg: rgba(255, 255, 255, 0.94);
+      /* Code block ALWAYS stays dark for >15:1 contrast (F-02) */
+      --code-bg: #090F0D;
+      --code-text: #DCECE7;
+      --code-border: #1E302B;
+      --amber: #EE9B46;
+      --amber-text: #1B0F02;
+      --danger: #B91C1C;
+      --danger-soft: rgba(185, 28, 28, 0.08);
+      --danger-pill-bg: #7F1D1D;
+      --danger-pill-text: #FFFFFF;
+      --monsoon-band: rgba(15, 106, 93, 0.07);
+      --shadow: 0 6px 20px rgba(17, 33, 29, 0.08);
+      --map-bg: #E6EFEC;
+      --map-land: #DCE8E3;
+      --map-water: #B8DCE7;
+      --map-water-stroke: #3B8299;
+      --map-wetland: #CBE4DA;
+      --map-grid: #CFDDD8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, .font-serif {
+      font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
+      letter-spacing: -0.02em;
+    }
+
+    .font-mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button { cursor: pointer; background: none; border: none; }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* ============================================================
+       LAYOUT & PERSISTENT TOP HEADER (F-01)
+       ============================================================ */
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--header-bg);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 20px;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      color: var(--accent);
+    }
+    .brand-text {
+      font-family: 'Fraunces', Georgia, serif;
+      font-size: 19px;
+      font-weight: 700;
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .brand-um {
+      font-family: 'Inter', sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--accent-soft);
+    }
+
+    .nav-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px;
+    }
+    .nav-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--muted);
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+    .nav-tab:hover { color: var(--text); background: var(--accent-soft); }
+    .nav-tab.active {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+    .tab-badge {
+      background: var(--amber);
+      color: var(--amber-text);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      line-height: 1.4;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .scope-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .scope-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #22C55E;
+    }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.15s ease, border-color 0.15s ease;
+      white-space: nowrap;
+    }
+    .icon-btn:hover { background: var(--card-elevated); border-color: var(--border-strong); }
+
+    .user-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px 4px 4px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .user-avatar {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: var(--accent-text);
+      font-weight: 700;
+      font-size: 11px;
+      display: grid;
+      place-items: center;
+    }
+
+    .main-container {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 20px 20px 84px;
+    }
+
+    .tab-panel { display: none; animation: fadeIn 0.2s ease; }
+    .tab-panel.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Mobile bottom nav */
+    .mobile-nav {
+      display: none;
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 45;
+      background: var(--header-bg);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      padding: 6px 8px;
+      justify-content: space-around;
+    }
+    .mobile-nav .nav-tab {
+      flex-direction: column;
+      gap: 2px;
+      padding: 6px 10px;
+      font-size: 11px;
+      border-radius: 12px;
+    }
+
+    /* ============================================================
+       SHARED UI PRIMITIVES
+       ============================================================ */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+    }
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .pill-btn:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+    .pill-btn.active, .pill-btn.primary {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+    .pill-btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .pill-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .pill-btn.dashed {
+      border-style: dashed;
+      color: var(--muted);
+    }
+
+    .class-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 30px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+    .class-I { background: #1D4ED8; color: #FFFFFF; }
+    .class-II { background: #15803D; color: #FFFFFF; }
+    .class-III { background: #EE9B46; color: #1B0F02; }
+    .class-IV { background: #C2410C; color: #FFFFFF; }
+    .class-V { background: #991B1B; color: #FFFFFF; }
+    .class-NA { background: var(--card-elevated); color: var(--muted); border: 1px dashed var(--border-strong); }
+
+    .sat-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--amber);
+      color: var(--amber-text);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .help-tip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      margin-left: 4px;
+      cursor: help;
+      vertical-align: middle;
+    }
+    .help-tip:hover { border-color: var(--accent); color: var(--accent); }
+
+    .section-eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+
+    /* ============================================================
+       TAB 1 — MAP & STATION EXPLORER
+       ============================================================ */
+    .map-layout {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 16px;
+      align-items: stretch;
+    }
+    .station-panel {
+      display: flex;
+      flex-direction: column;
+      max-height: 700px;
+      overflow: hidden;
+    }
+    .station-panel-scroll {
+      padding: 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .alert-box {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(238, 155, 70, 0.12);
+      border: 1px solid rgba(238, 155, 70, 0.45);
+    }
+    .alert-box.danger {
+      background: var(--danger-soft);
+      border-color: rgba(220, 38, 38, 0.45);
+    }
+    .alert-box.ok {
+      background: rgba(34, 197, 94, 0.1);
+      border-color: rgba(34, 197, 94, 0.35);
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+    .kpi-tile {
+      background: var(--card-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .kpi-label { font-size: 11.5px; color: var(--muted); font-weight: 500; display: flex; align-items: center; }
+    .kpi-value { font-size: 20px; font-weight: 700; margin-top: 2px; display: flex; align-items: baseline; gap: 4px; }
+    .kpi-unit { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+    .kpi-delta { font-size: 11px; margin-top: 2px; font-weight: 600; }
+
+    .map-stage {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-height: 620px;
+    }
+    .map-toolbar {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--card);
+    }
+    .search-input {
+      background: var(--card-elevated);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 14px;
+      min-width: 210px;
+      font-size: 13px;
+    }
+    .map-canvas-wrap {
+      position: relative;
+      flex: 1;
+      background: var(--map-bg);
+      overflow: hidden;
+      min-height: 500px;
+    }
+    .map-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      transition: transform 0.2s ease;
+      transform-origin: center center;
+    }
+    .map-zoom-controls {
+      position: absolute;
+      right: 14px;
+      top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      z-index: 5;
+    }
+    .zoom-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 16px;
+      display: grid;
+      place-items: center;
+      box-shadow: var(--shadow);
+    }
+    .zoom-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .map-footer-bar {
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--card);
+    }
+    .legend-pill {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--text);
+      background: var(--card-elevated);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 14px;
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+
+    @keyframes pulseRing {
+      0% { transform: scale(1); opacity: 0.85; }
+      100% { transform: scale(2.1); opacity: 0; }
+    }
+    .pulse-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseRing 1.9s ease-out infinite;
+    }
+    .station-marker { cursor: pointer; }
+    .station-marker:hover circle.marker-core { stroke-width: 3.5; }
+
+    /* ============================================================
+       TAB 2 — COMPARE STATIONS
+       ============================================================ */
+    .compare-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .station-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      transition: all 0.14s ease;
+    }
+    .station-pill.active {
+      color: var(--text);
+      border-color: var(--border-strong);
+      background: var(--card-elevated);
+    }
+    .chart-card {
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .chart-wrap {
+      position: relative;
+      width: 100%;
+      overflow-x: auto;
+    }
+    .chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: var(--code-bg);
+      color: var(--code-text);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 12px;
+      box-shadow: var(--shadow);
+      z-index: 15;
+      display: none;
+      white-space: nowrap;
+    }
+    .legend-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .legend-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      color: var(--text);
+      opacity: 1;
+    }
+    .legend-toggle.off { opacity: 0.35; text-decoration: line-through; }
+
+    /* ============================================================
+       TAB 3 — UPLOAD & QA
+       ============================================================ */
+    .upload-banner {
+      padding: 20px 24px;
+      margin-bottom: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      border-left: 4px solid var(--accent);
+    }
+    .upload-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+      align-items: start;
+    }
+    .dropzone {
+      border: 2px dashed var(--border-strong);
+      border-radius: 14px;
+      padding: 28px 20px;
+      text-align: center;
+      background: var(--card-elevated);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .form-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .form-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+    .form-input, .form-select {
+      background: var(--card-elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 13px;
+      width: 100%;
+    }
+    .form-input:disabled { opacity: 0.55; cursor: not-allowed; }
+    .accordion-header {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: var(--card-elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .accordion-body {
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-top: none;
+      border-radius: 0 0 10px 10px;
+      display: none;
+    }
+    .accordion-body.open { display: block; }
+
+    /* ============================================================
+       TAB 4 — ARCHIVE & API
+       ============================================================ */
+    .archive-grid {
+      display: grid;
+      grid-template-columns: 1fr 370px;
+      gap: 16px;
+      align-items: start;
+    }
+    .filter-bar {
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 16px;
+    }
+    .filter-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .filter-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: 16px;
+    }
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    table.data-table th {
+      text-align: left;
+      padding: 10px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      background: var(--card-elevated);
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+    }
+    table.data-table th:hover { color: var(--accent); }
+    table.data-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    table.data-table tbody tr:hover { background: var(--accent-soft); }
+    .code-box {
+      background: var(--code-bg);
+      color: var(--code-text);
+      border: 1px solid var(--code-border);
+      border-radius: 12px;
+      padding: 14px;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    /* Status pills */
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .st-pass, .st-verified, .st-public { background: rgba(34, 197, 94, 0.16); color: #4ADE80; }
+    [data-theme="light"] .st-pass, [data-theme="light"] .st-verified, [data-theme="light"] .st-public { color: #166534; }
+    .st-suspect, .st-embargo { background: rgba(238, 155, 70, 0.18); color: #F5B773; }
+    [data-theme="light"] .st-suspect, [data-theme="light"] .st-embargo { color: #9A3412; }
+    .st-blocked, .st-missing, .st-restricted { background: rgba(220, 38, 38, 0.18); color: #FCA5A5; }
+    [data-theme="light"] .st-blocked, [data-theme="light"] .st-missing, [data-theme="light"] .st-restricted { color: #991B1B; }
+
+    /* ============================================================
+       MODAL, TOAST & DISMISSIBLE PROTOTYPE BANNER
+       ============================================================ */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      background: var(--card);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      max-width: 680px;
+      width: 100%;
+      max-height: 85vh;
+      overflow-y: auto;
+      padding: 22px;
+      box-shadow: var(--shadow);
+    }
+    .glossary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .glossary-item {
+      background: var(--card-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 13px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 58px;
+      right: 20px;
+      z-index: 70;
+      background: var(--code-bg);
+      color: var(--code-text);
+      border: 1px solid var(--accent);
+      border-radius: 12px;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+    .toast.show { display: flex; animation: fadeIn 0.2s ease; }
+
+    .proto-banner {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 35;
+      background: var(--card-elevated);
+      border-top: 1px solid var(--border);
+      padding: 7px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .proto-banner.hidden { display: none; }
+
+    /* ============================================================
+       RESPONSIVE BREAKPOINTS (F-14)
+       ============================================================ */
+    @media (max-width: 1120px) {
+      .map-layout { grid-template-columns: 1fr; }
+      .station-panel { max-height: none; }
+      .archive-grid { grid-template-columns: 1fr; }
+      .upload-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 768px) {
+      .app-header .nav-tabs { display: none; }
+      .scope-pill, .user-pill .user-meta { display: none; }
+      .mobile-nav { display: flex; }
+      .main-container { padding: 14px 12px 120px; }
+      .proto-banner { bottom: 58px; font-size: 11px; padding: 6px 10px; }
+      .toast { bottom: 108px; right: 12px; left: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- ============================================================
+       PERSISTENT TOP BAR (F-01)
+       ============================================================ -->
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2.2S5 10 5 14.8a7 7 0 0 0 14 0C19 10 12 2.2 12 2.2Zm0 17.6a5 5 0 0 1-5-5c0-2.5 2.6-6.6 5-9.5 2.4 2.9 5 7 5 9.5a5 5 0 0 1-5 5Z"/>
+        </svg>
+      </div>
+      <div class="brand-text">waterpedia <span class="brand-um">UM</span></div>
+    </div>
+
+    <nav class="nav-tabs" aria-label="Primary navigation">
+      <button class="nav-tab active" data-tab="map" onclick="switchTab('map')">Map</button>
+      <button class="nav-tab" data-tab="compare" onclick="switchTab('compare')">
+        Compare <span class="tab-badge" id="compareCountBadge">8</span>
+      </button>
+      <button class="nav-tab" data-tab="upload" onclick="switchTab('upload')">Upload &amp; QA</button>
+      <button class="nav-tab" data-tab="archive" onclick="switchTab('archive')">Archive &amp; API</button>
+    </nav>
+
+    <div class="header-actions">
+      <span class="scope-pill"><span class="scope-dot"></span>UM · Varsity Lake</span>
+      <button class="icon-btn" onclick="openGlossary()" title="Open plain-language Glossary">
+        <span>(?)</span> <span>Glossary</span>
+      </button>
+      <button class="icon-btn" id="themeToggle" onclick="toggleTheme()" title="Toggle Light/Dark theme">
+        <span id="themeIcon">☀️</span> <span id="themeLabel">Light</span>
+      </button>
+      <div class="user-pill" title="Signed in as Zhiming Chen (Persona 02)">
+        <span class="user-avatar">ZC</span>
+        <span class="user-meta" style="line-height:1.2;">
+          <strong style="display:block;font-size:11.5px;">Zhiming Chen</strong>
+          <span style="font-size:10px;color:var(--muted);">UM scientist</span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- ============================================================
+         TAB 1: MAP & STATION EXPLORER
+         ============================================================ -->
+    <section id="tab-map" class="tab-panel active" aria-label="Map and Station Explorer">
+      <div class="map-layout">
+        <!-- Left Station Detail Card (scrollable, zero clipping — F-07) -->
+        <aside class="card station-panel">
+          <div class="station-panel-scroll" id="stationDetailContent"></div>
+        </aside>
+
+        <!-- Right Interactive Schematic Map -->
+        <div class="card map-stage">
+          <div class="map-toolbar">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+              <input id="mapSearch" class="search-input" type="search" placeholder="Search stations (e.g. GB-04)..." oninput="renderMapStations()" />
+              <div style="display:flex;flex-wrap:wrap;gap:5px;" id="mapFilterPills">
+                <button class="pill-btn active" data-filter="all" onclick="setMapFilter('all', this)">All</button>
+                <button class="pill-btn" data-filter="II" onclick="setMapFilter('II', this)">Class II</button>
+                <button class="pill-btn" data-filter="III" onclick="setMapFilter('III', this)">Class III</button>
+                <button class="pill-btn" data-filter="dropped" onclick="setMapFilter('dropped', this)">Class dropped</button>
+                <button class="pill-btn" data-filter="gap" onclick="setMapFilter('gap', this)">Missing gap</button>
+              </div>
+            </div>
+            <span id="mapStationCount" style="font-size:12.5px;color:var(--muted);font-weight:600;">Showing 9 of 9 stations</span>
+          </div>
+
+          <div class="map-canvas-wrap">
+            <div class="map-zoom-controls">
+              <button class="zoom-btn" onclick="zoomMap(0.15)" title="Zoom in">+</button>
+              <button class="zoom-btn" onclick="zoomMap(-0.15)" title="Zoom out">−</button>
+              <button class="zoom-btn" onclick="resetMapZoom()" title="Reset zoom" style="font-size:12px;">↺</button>
+            </div>
+            <svg id="campusMapSvg" class="map-svg" viewBox="0 0 860 500" role="img" aria-label="Schematic map of UM Green Belt Wetland and Varsity Lake">
+              <defs>
+                <marker id="flowArrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L0,6 L7,3 z" fill="var(--accent)" opacity="0.85" />
+                </marker>
+              </defs>
+              <!-- Subtle coordinate grid -->
+              <rect width="860" height="500" fill="var(--map-bg)" />
+              <g stroke="var(--map-grid)" stroke-width="1">
+                <line x1="0" y1="100" x2="860" y2="100" />
+                <line x1="0" y1="200" x2="860" y2="200" />
+                <line x1="0" y1="300" x2="860" y2="300" />
+                <line x1="0" y1="400" x2="860" y2="400" />
+                <line x1="172" y1="0" x2="172" y2="500" />
+                <line x1="344" y1="0" x2="344" y2="500" />
+                <line x1="516" y1="0" x2="516" y2="500" />
+                <line x1="688" y1="0" x2="688" y2="500" />
+              </g>
+
+              <!-- Campus greenland & wetland zone -->
+              <path d="M40,145 Q130,90 290,115 Q380,140 420,220 Q400,320 260,340 Q95,335 45,250 Z"
+                    fill="var(--map-wetland)" stroke="var(--border-strong)" stroke-width="1.5" stroke-dasharray="6 4" />
+              <text x="65" y="128" fill="var(--muted)" font-size="11.5" font-weight="700" letter-spacing="0.06em">UM GREEN BELT WETLAND</text>
+
+              <!-- Connecting wetland channel -->
+              <path d="M365,248 Q425,248 470,255" fill="none" stroke="var(--map-water-stroke)" stroke-width="14" stroke-linecap="round" />
+
+              <!-- Varsity Lake body -->
+              <path d="M455,215 Q490,130 620,118 Q745,120 795,210 Q815,310 735,365 Q615,395 495,355 Q440,305 455,215 Z"
+                    fill="var(--map-water)" stroke="var(--map-water-stroke)" stroke-width="2.5" />
+              <text x="580" y="106" fill="var(--muted)" font-size="11.5" font-weight="700" letter-spacing="0.06em">VARSITY LAKE</text>
+
+              <!-- Landmarks: Labs & Lab discharge (high-contrast badges) -->
+              <g transform="translate(650, 54)">
+                <rect width="74" height="24" rx="6" fill="#1E293B" stroke="#64748B" stroke-width="1" />
+                <text x="37" y="16" text-anchor="middle" fill="#F1F5F9" font-size="11.5" font-weight="700">Labs</text>
+              </g>
+              <path d="M687,78 L698,175" stroke="#DC2626" stroke-width="2" stroke-dasharray="4 3" />
+              <g transform="translate(640, 148)">
+                <rect width="108" height="23" rx="6" fill="#7F1D1D" stroke="#FCA5A5" stroke-width="1" />
+                <text x="54" y="15.5" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700">Lab discharge</text>
+              </g>
+
+              <!-- Flow path dashed arrows -->
+              <g fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 5" opacity="0.85">
+                <path d="M108,218 L188,195" marker-end="url(#flowArrow)" />
+                <path d="M208,195 L278,242" marker-end="url(#flowArrow)" />
+                <path d="M298,250 L368,248" marker-end="url(#flowArrow)" />
+                <path d="M394,248 L475,256" marker-end="url(#flowArrow)" />
+                <path d="M498,248 L565,190" marker-end="url(#flowArrow)" />
+                <path d="M585,186 L628,250" marker-end="url(#flowArrow)" />
+                <path d="M622,272 L572,322" marker-end="url(#flowArrow)" />
+                <path d="M652,254 L718,225" marker-end="url(#flowArrow)" />
+              </g>
+
+              <!-- Station markers layer (populated by JS) -->
+              <g id="mapMarkersLayer"></g>
+
+              <!-- Scale bar -->
+              <g transform="translate(26, 456)">
+                <line x1="0" y1="0" x2="100" y2="0" stroke="var(--muted)" stroke-width="2" />
+                <line x1="0" y1="-5" x2="0" y2="5" stroke="var(--muted)" stroke-width="2" />
+                <line x1="100" y1="-5" x2="100" y2="5" stroke="var(--muted)" stroke-width="2" />
+                <text x="50" y="-8" text-anchor="middle" fill="var(--muted)" font-size="10.5" font-weight="600">200 m</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="map-footer-bar">
+            <div class="legend-pill" aria-label="NWQS Class Legend">
+              <span class="legend-item"><span class="dot" style="background:#1D4ED8;"></span>Class I</span>
+              <span class="legend-item"><span class="dot" style="background:#15803D;"></span>Class II</span>
+              <span class="legend-item"><span class="dot" style="background:#EE9B46;"></span>Class III</span>
+              <span class="legend-item"><span class="dot" style="background:#C2410C;"></span>Class IV</span>
+              <span class="legend-item"><span class="dot" style="background:#991B1B;"></span>Class V</span>
+              <span class="legend-item"><span class="dot" style="background:transparent;border:2px solid var(--muted);"></span>No recent sample</span>
+              <span class="legend-item"><span class="dot" style="background:#DC2626;box-shadow:0 0 0 2px rgba(220,38,38,0.4);"></span>Class dropped</span>
+            </div>
+            <span style="font-size:11.5px;color:var(--muted);">Schematic SVG preview · Production uses Leaflet + Esri satellite tiles</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         TAB 2: COMPARE STATIONS (F-04, F-05, F-11)
+         ============================================================ -->
+    <section id="tab-compare" class="tab-panel" aria-label="Compare Stations">
+      <div class="compare-header">
+        <div>
+          <div class="section-eyebrow">Flow Path &amp; Multi-Station Analysis</div>
+          <h1 style="font-size:28px;">Compare stations</h1>
+          <p style="color:var(--muted);margin-top:4px;">Follow water from the UM Green Belt wetland into Varsity Lake on one shared timeline (Sept 2025 – Nov 2026).</p>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <button class="pill-btn primary" onclick="loadFlowPath()">Load flow path (GB-01 → VL-05)</button>
+          <button class="pill-btn dashed" onclick="showToast('Auto PDF Brief is scoped under Future Enhancements (Week 12 report).')">Auto PDF Brief (Future Scope)</button>
+        </div>
+      </div>
+
+      <!-- Station toggle pills -->
+      <div class="chip-row" id="compareStationPills"></div>
+
+      <!-- Parameter switcher & Chart card -->
+      <div class="card chart-card">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;" id="paramSwitcher">
+            <button class="pill-btn" data-param="WQI" onclick="setCompareParam('WQI', this)">WQI</button>
+            <button class="pill-btn active" data-param="DO" onclick="setCompareParam('DO', this)">DO (mg/L)</button>
+            <button class="pill-btn" data-param="NH3N" onclick="setCompareParam('NH3N', this)">NH₃-N (mg/L)</button>
+            <button class="pill-btn" data-param="COD" onclick="setCompareParam('COD', this)">COD (mg/L)</button>
+            <button class="pill-btn" data-param="BOD" onclick="setCompareParam('BOD', this)">BOD (mg/L)</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted);">
+            <span style="display:inline-flex;align-items:center;gap:5px;">
+              <span style="width:14px;height:10px;border-radius:3px;background:var(--monsoon-band);border:1px solid var(--border-strong);display:inline-block;"></span>
+              NE Monsoon (Nov–Mar)
+            </span>
+            <span>Sept 2025 – Nov 2026</span>
+          </div>
+        </div>
+
+        <!-- Contextual Nov 2025 BOD banner (shown ONLY for WQI or BOD — F-11) -->
+        <div id="bodBanner" class="alert-box" style="display:none;margin-bottom:14px;">
+          <span style="font-size:16px;">⚠️</span>
+          <div style="font-size:12.5px;">
+            <strong>Missing BOD Reading (Nov 2025):</strong> November 2025 is retained in the WQI timeline, but BOD was not measured in the lab that month. Exclude Nov 2025 from BOD trend comparisons and model training.
+          </div>
+        </div>
+
+        <div class="chart-wrap">
+          <div id="chartTooltip" class="chart-tooltip"></div>
+          <svg id="compareChartSvg" viewBox="0 0 920 340" style="width:100%;min-width:680px;height:auto;display:block;"></svg>
+        </div>
+
+        <div class="legend-grid" id="compareLegend"></div>
+
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-top:16px;">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button class="pill-btn" onclick="downloadChartSVG()">↓ Download chart SVG</button>
+            <button class="pill-btn" onclick="downloadComparisonCSV()">↓ Download comparison CSV</button>
+          </div>
+          <span style="font-size:11.5px;color:var(--muted);">Linear equal-interval Y-axis · Threshold pill placed clear of curves</span>
+        </div>
+      </div>
+
+      <!-- Seasonal summary table -->
+      <div class="card table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Station</th>
+              <th>Class</th>
+              <th>Mean</th>
+              <th>Median</th>
+              <th>Min</th>
+              <th>Max</th>
+              <th>Monsoon (Nov–Mar)</th>
+              <th>Dry (Apr–Oct)</th>
+              <th>Completeness</th>
+            </tr>
+          </thead>
+          <tbody id="compareSummaryBody"></tbody>
+        </table>
+      </div>
+      <p style="font-size:11.5px;color:var(--muted);margin-top:8px;">
+        Note: GB-01 (Mean 6.2, Median 6.3, Min 5.8, Max 6.6, Monsoon 5.8, Dry 6.3, 96%) and GB-02 (Mean 5.4, Median 5.6, Min 5.0, Max 5.8, Monsoon 5.1, Dry 5.6, 93%) use exact DO (mg/L) values from the prototype; remaining station series are illustrative demo values.
+      </p>
+    </section>
+
+    <!-- ============================================================
+         TAB 3: UPLOAD & QA (F-01, F-08, F-13)
+         ============================================================ -->
+    <section id="tab-upload" class="tab-panel" aria-label="Upload and QA">
+      <div class="card upload-banner">
+        <div>
+          <div class="section-eyebrow">Campus Water-Quality Ingest</div>
+          <h1 style="font-size:28px;">Upload &amp; QA</h1>
+          <p style="color:var(--muted);margin-top:4px;">Validate field and lab batches for Varsity Lake and the Green Belt wetland. Official DOE WQI requires all 6 inputs (pH, DO, BOD, COD, TSS, NH₃-N).</p>
+        </div>
+        <button class="pill-btn primary" onclick="downloadTemplateCSV()">↓ Download template (.csv)</button>
+      </div>
+
+      <div class="upload-grid">
+        <!-- Left column -->
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div class="card" style="padding:18px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+              <h2 style="font-size:18px;">1. Data stream</h2>
+              <span class="pill-btn" style="font-size:11px;padding:3px 10px;pointer-events:none;color:var(--accent);border-color:var(--border-strong);">Automated QC</span>
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;" id="formatChips">
+              <button class="pill-btn active" onclick="selectFormat(this, 'Field probe (.csv)')">Field probe (.csv)</button>
+              <button class="pill-btn" onclick="selectFormat(this, 'Lab sheet (.csv)')">Lab sheet (.csv)</button>
+              <button class="pill-btn" onclick="selectFormat(this, 'Excel log (.xlsx)')">Excel log (.xlsx)</button>
+            </div>
+
+            <div class="dropzone" id="dropzone"
+                 ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleFileDrop(event)">
+              <div style="font-size:28px;margin-bottom:6px;">📤</div>
+              <strong id="dropTitle" style="display:block;font-size:14.5px;">No file loaded yet</strong>
+              <p id="dropSubtitle" style="color:var(--muted);font-size:12.5px;margin:4px 0 14px;">Drop a file here, browse from your device, or load the sample campus log to preview validation.</p>
+              <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;">
+                <label class="pill-btn" style="cursor:pointer;">
+                  Browse file
+                  <input type="file" id="hiddenFileInput" accept=".csv,.xlsx" style="display:none;" onchange="handleFileSelect(event)" />
+                </label>
+                <button class="pill-btn primary" onclick="loadSampleLog()">Load sample field log (Demo)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="padding:18px;">
+            <h2 style="font-size:18px;margin-bottom:12px;">2. Auto-validation summary</h2>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;">
+              <div class="kpi-tile">
+                <div class="kpi-label">VALID ROWS</div>
+                <div class="kpi-value" id="qcValid">—</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-label">WQI BLOCKED</div>
+                <div class="kpi-value" id="qcBlocked">—</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-label">TRIPLICATES MERGED</div>
+                <div class="kpi-value" id="qcDup">—</div>
+              </div>
+            </div>
+
+            <div id="qcPreviewWrap" style="color:var(--muted);font-size:12.5px;">
+              Awaiting file upload. Row-level PASS, WQI BLOCKED, and SUSPECT checks will appear here once a batch is loaded.
+            </div>
+          </div>
+        </div>
+
+        <!-- Right column: Metadata -->
+        <div class="card" style="padding:18px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+            <h2 style="font-size:18px;">3. Station &amp; sample metadata</h2>
+            <button class="pill-btn" style="padding:4px 10px;font-size:11.5px;" onclick="resetUploadForm()">↺ Reset</button>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="metaWaterBody">Water body</label>
+            <select id="metaWaterBody" class="form-select" onchange="syncStationOptions()">
+              <option value="greenbelt">UM Green Belt wetland</option>
+              <option value="varsity">Varsity Lake</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="metaStation">Sampling station</label>
+            <select id="metaStation" class="form-select" onchange="updateCoordsDisplay()">
+              <option value="GB-04" selected>GB-04 · Wetland outlet</option>
+              <option value="GB-01">GB-01 · Green Belt inlet</option>
+              <option value="GB-02">GB-02 · Wetland cell A</option>
+              <option value="GB-03">GB-03 · Wetland mid-reach</option>
+              <option value="VL-01">VL-01 · Lake inlet</option>
+              <option value="VL-02">VL-02 · North basin</option>
+              <option value="VL-03">VL-03 · Mid-lake</option>
+              <option value="VL-04">VL-04 · South basin</option>
+              <option value="VL-05">VL-05 · Lab effluent</option>
+            </select>
+            <span id="metaCoords" class="font-mono" style="font-size:11.5px;color:var(--muted);">3.11935, 101.65750</span>
+          </div>
+
+          <div class="form-field">
+            <span class="form-label">Sampling method</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;" id="methodToggle">
+              <button class="pill-btn active" onclick="selectToggle(this, '#methodToggle')">Surface grab</button>
+              <button class="pill-btn" onclick="selectToggle(this, '#methodToggle')">Field probe</button>
+              <button class="pill-btn" onclick="selectToggle(this, '#methodToggle')">Lab assay</button>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="metaSampleDate">Sample date</label>
+            <input id="metaSampleDate" class="form-input" type="text" value="Load a file to auto-fill date" disabled />
+          </div>
+
+          <div class="form-field">
+            <span class="form-label">QA review status</span>
+            <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border-strong);background:var(--accent-soft);font-size:12.5px;">
+              <strong>Preliminary</strong> — reviewer sign-off required before public export.
+            </div>
+          </div>
+
+          <!-- Expandable Lab & Governance Metadata (F-13) -->
+          <div style="margin-bottom:16px;">
+            <button class="accordion-header" type="button" onclick="toggleAccordion('labGovBody', this)">
+              <span>Lab &amp; Governance Metadata (Optional)</span>
+              <span>▾</span>
+            </button>
+            <div id="labGovBody" class="accordion-body">
+              <div class="form-field">
+                <label class="form-label">Lab method</label>
+                <input class="form-input" placeholder="e.g. 5-day BOD, closed reflux COD, Nessler NH₃-N" />
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div class="form-field">
+                  <label class="form-label">Calibration date</label>
+                  <input class="form-input" type="date" />
+                </div>
+                <div class="form-field">
+                  <label class="form-label">Replicates / LOD</label>
+                  <input class="form-input" placeholder="n=3 · 0.05 mg/L" />
+                </div>
+              </div>
+              <div class="form-field">
+                <label class="form-label">24–48 hr rainfall (mm)</label>
+                <input class="form-input" type="number" placeholder="e.g. 14.5" />
+              </div>
+              <div class="form-field" style="margin-bottom:0;">
+                <span class="form-label">Access tier</span>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;" id="tierToggle">
+                  <button class="pill-btn active" onclick="selectToggle(this, '#tierToggle')">Public</button>
+                  <button class="pill-btn" onclick="selectToggle(this, '#tierToggle')">Embargo</button>
+                  <button class="pill-btn" onclick="selectToggle(this, '#tierToggle')">Restricted</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button id="submitBatchBtn" class="pill-btn primary" style="width:100%;justify-content:center;padding:11px;" disabled onclick="submitBatch()">
+            Validate &amp; Submit Batch →
+          </button>
+          <div id="postSubmitLink" style="display:none;margin-top:10px;text-align:center;">
+            <button class="pill-btn" onclick="switchTab('archive')">View records in Archive &amp; API →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         TAB 4: ARCHIVE & API (F-02, F-03, F-10, F-15)
+         ============================================================ -->
+    <section id="tab-archive" class="tab-panel" aria-label="Archive, Citations and API">
+      <div class="compare-header">
+        <div>
+          <div class="section-eyebrow">Archive &amp; Reproducibility</div>
+          <h1 style="font-size:28px;">Archive, Citations &amp; API</h1>
+          <p id="archiveSubtitle" style="color:var(--muted);margin-top:4px;">Showing all campus records. Filter pills update both the table and Python/REST snippet live.</p>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <span class="scope-pill font-mono">Data um-varsity-2026.11.1</span>
+          <button class="pill-btn" onclick="exportArchive('csv')">Tidy CSV</button>
+          <button class="pill-btn" onclick="exportArchive('excel')">Excel / .csv</button>
+          <button class="pill-btn" onclick="exportArchive('geojson')">GeoJSON</button>
+          <button class="pill-btn primary" onclick="exportArchive('bundle')">Research bundle</button>
+        </div>
+      </div>
+
+      <!-- Balanced single-row filter card (F-10) -->
+      <div class="card filter-bar">
+        <div class="filter-group">
+          <span class="filter-label">QA</span>
+          <button class="pill-btn active" data-qa="All" onclick="setArchiveFilter('qa', 'All', this)">Any</button>
+          <button class="pill-btn" data-qa="Verified" onclick="setArchiveFilter('qa', 'Verified', this)">Verified</button>
+          <button class="pill-btn" data-qa="Suspect" onclick="setArchiveFilter('qa', 'Suspect', this)">Suspect</button>
+          <button class="pill-btn" data-qa="Missing" onclick="setArchiveFilter('qa', 'Missing', this)">Missing</button>
+        </div>
+        <div class="filter-group">
+          <span class="filter-label">Method</span>
+          <button class="pill-btn active" data-method="All" onclick="setArchiveFilter('method', 'All', this)">All</button>
+          <button class="pill-btn" data-method="Lab" onclick="setArchiveFilter('method', 'Lab', this)">Lab</button>
+          <button class="pill-btn" data-method="Probe" onclick="setArchiveFilter('method', 'Probe', this)">Probe</button>
+        </div>
+        <div class="filter-group">
+          <span class="filter-label">Access</span>
+          <button class="pill-btn active" data-access="All" onclick="setArchiveFilter('access', 'All', this)">All</button>
+          <button class="pill-btn" data-access="Public" onclick="setArchiveFilter('access', 'Public', this)">Public</button>
+          <button class="pill-btn" data-access="Embargo" onclick="setArchiveFilter('access', 'Embargo', this)">Embargo</button>
+          <button class="pill-btn" data-access="Restricted" onclick="setArchiveFilter('access', 'Restricted', this)">Restricted</button>
+        </div>
+        <div class="filter-group">
+          <span class="filter-label">Complete</span>
+          <button class="pill-btn active" data-comp="All" onclick="setArchiveFilter('comp', 'All', this)">All</button>
+          <button class="pill-btn" data-comp="90" onclick="setArchiveFilter('comp', '90', this)">90%+</button>
+        </div>
+        <div class="filter-group" style="margin-left:auto;">
+          <input id="archiveSearch" class="search-input" style="min-width:155px;padding:6px 12px;" type="search" placeholder="Station ID..." oninput="renderArchive()" />
+          <select id="archiveDateRange" class="form-select" style="width:auto;border-radius:999px;padding:6px 12px;" onchange="renderArchive()">
+            <option value="all">All dates</option>
+            <option value="2026-09">Sept 2026</option>
+            <option value="2026-10">Oct 2026</option>
+            <option value="2026-11">Nov 2026</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="archive-grid">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:12.5px;color:var(--muted);">
+            <span id="archiveCount">Showing 12 of 12 records</span>
+            <span>Click any column header to sort · Embargo rows 🔒 excluded from public exports</span>
+          </div>
+          <div class="card table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th onclick="sortArchive('date')">Date ⇅</th>
+                  <th onclick="sortArchive('station')">Station ⇅</th>
+                  <th onclick="sortArchive('cls')">Class ⇅</th>
+                  <th onclick="sortArchive('wqi')">WQI ⇅</th>
+                  <th onclick="sortArchive('ph')">pH <span class="help-tip" onclick="event.stopPropagation();openGlossary()">?</span></th>
+                  <th onclick="sortArchive('doVal')">DO (mg/L) ⇅</th>
+                  <th onclick="sortArchive('bod')">BOD (mg/L) ⇅</th>
+                  <th onclick="sortArchive('cod')">COD (mg/L) ⇅</th>
+                  <th onclick="sortArchive('tss')">TSS (mg/L) ⇅</th>
+                  <th onclick="sortArchive('nh3n')">NH₃-N (mg/L) ⇅</th>
+                  <th>Reading</th>
+                  <th>QA</th>
+                  <th>Access</th>
+                </tr>
+              </thead>
+              <tbody id="archiveTableBody"></tbody>
+            </table>
+          </div>
+          <p style="font-size:11.5px;color:var(--muted);margin-top:8px;">
+            Note: WQI, DO, BOD, COD, and NH₃-N for GB-01, GB-02, and GB-03 (Sep–Nov 2026) match exact prototype records. pH, TSS, and additional GB-04 / VL-01 / Suspect / Missing rows are illustrative demo data so all filter states work interactively.
+          </p>
+        </div>
+
+        <!-- Right Sidebar: Citation & Live Python/REST Card (F-02, F-03, F-15) -->
+        <aside style="display:flex;flex-direction:column;gap:16px;">
+          <div class="card" style="padding:18px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+              <div class="section-eyebrow" style="margin:0;">Citation</div>
+              <span class="status-pill st-embargo" style="font-size:10px;">Placeholder DOI</span>
+            </div>
+            <h2 style="font-size:19px;margin-bottom:8px;">Data availability</h2>
+            <p id="citationText" style="font-size:12.5px;color:var(--muted);line-height:1.55;margin-bottom:12px;">
+              Chen, Z. (2026). Varsity Lake and UM Green Belt wetland water quality, September 2025–November 2026 (Version um-varsity-2026.11.1) [Data set]. waterpedia UM. https://doi.org/10.0000/waterpedia.um.varsity.2026.11
+            </p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button class="pill-btn primary" onclick="copyText(document.getElementById('citationText').innerText, 'Citation copied to clipboard')">Copy citation</button>
+              <button class="pill-btn" onclick="copyBibtex()">Copy BibTeX</button>
+            </div>
+          </div>
+
+          <div class="card" style="padding:18px;">
+            <div class="section-eyebrow">Python / REST</div>
+            <h2 style="font-size:19px;margin-bottom:8px;">Pull the filtered set</h2>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding:7px 10px;border-radius:10px;background:var(--card-elevated);border:1px solid var(--border);">
+              <span id="apiKeyDisplay" class="font-mono" style="font-size:12px;">wpum_live_••••••••2k</span>
+              <button class="pill-btn" style="padding:3px 10px;font-size:11px;" onclick="toggleApiKey(this)">Show</button>
+            </div>
+            <!-- ALWAYS dark surface #090F0D, crisp #DCECE7 text (>15:1 contrast — F-02) -->
+            <div id="pythonCodeBlock" class="code-box"></div>
+            <button class="pill-btn primary" style="margin-top:10px;width:100%;justify-content:center;" onclick="copyText(document.getElementById('pythonCodeBlock').innerText, 'Python snippet copied')">Copy code</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Tab Bar (F-14) -->
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <button class="nav-tab active" data-tab="map" onclick="switchTab('map')"><span>🗺️</span><span>Map</span></button>
+    <button class="nav-tab" data-tab="compare" onclick="switchTab('compare')"><span>📈</span><span>Compare</span></button>
+    <button class="nav-tab" data-tab="upload" onclick="switchTab('upload')"><span>📤</span><span>Upload</span></button>
+    <button class="nav-tab" data-tab="archive" onclick="switchTab('archive')"><span>🗄️</span><span>Archive</span></button>
+  </nav>
+
+  <!-- Glossary Modal (F-09) -->
+  <div id="glossaryModal" class="modal-backdrop" onclick="if(event.target===this) closeGlossary()">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="glossaryTitle">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div>
+          <div class="section-eyebrow">Plain-Language Guide</div>
+          <h2 id="glossaryTitle" style="font-size:22px;">Water Quality Glossary</h2>
+        </div>
+        <button class="pill-btn" onclick="closeGlossary()">✕ Close</button>
+      </div>
+      <div class="glossary-grid">
+        <div class="glossary-item"><strong>WQI</strong> — Water Quality Index (0–100). Official DOE Malaysia composite score calculated from all 6 mandatory inputs: pH, DO, BOD, COD, TSS, and NH₃-N.</div>
+        <div class="glossary-item"><strong>DO (mg/L)</strong> — Dissolved Oxygen. Oxygen available for aquatic life. NWQS Class II requires ≥ 5.0 mg/L; lower values stress fish and ecosystems.</div>
+        <div class="glossary-item"><strong>BOD (mg/L)</strong> — Biochemical Oxygen Demand. Oxygen consumed by microbes breaking down organic matter over 5 days. Lower is cleaner.</div>
+        <div class="glossary-item"><strong>COD (mg/L)</strong> — Chemical Oxygen Demand. Total oxygen needed to oxidize organic &amp; chemical pollutants in water.</div>
+        <div class="glossary-item"><strong>TSS (mg/L)</strong> — Total Suspended Solids. Silt, algae, and particles clouding the water column.</div>
+        <div class="glossary-item"><strong>NH₃-N (mg/L)</strong> — Ammoniacal Nitrogen. Indicator of sewage, fertilizer runoff, or lab effluent discharge.</div>
+        <div class="glossary-item"><strong>NWQS Classes I–V</strong> — Malaysia's National Water Quality Standards: Class I (very clean) → II (clean, recreational/supply) → III (moderate, requires treatment) → IV (irrigation only) → V (severely polluted).</div>
+        <div class="glossary-item"><strong>Embargo Tier</strong> — Access control holding unpublished thesis/lab datasets back from public CSV/API exports until supervisor approval or paper release.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast feedback -->
+  <div id="toast" class="toast" role="status" aria-live="polite">✓ <span id="toastMsg">Done</span></div>
+
+  <!-- Dismissible Prototype Banner -->
+  <div id="protoBanner" class="proto-banner">
+    <span>Prototype Hi-Fi Mockup · Unified Design System (Resolves Feedback Log F-01–F-15) · Illustrative values marked.</span>
+    <button onclick="document.getElementById('protoBanner').classList.add('hidden')" style="color:var(--accent);font-weight:700;padding:2px 6px;">Dismiss</button>
+  </div>
+
+  <script>
+    /* ============================================================
+       DATA & STATE
+       ============================================================ */
+    const MONTHS = ['Sep 25','Oct 25','Nov 25','Dec 25','Jan 26','Feb 26','Mar 26','Apr 26','May 26','Jun 26','Jul 26','Aug 26','Sep 26','Oct 26','Nov 26'];
+
+    const STATIONS = [
+      {
+        id: 'GB-01', name: 'Green Belt inlet', body: 'UM Green Belt wetland', coords: '3.12018, 101.65610',
+        x: 96, y: 222, cls: 'II', status: 'ok', lastUpdated: '3 Nov 2026', wqi: 80.7,
+        doVal: 5.9, doSat: '72% sat.', doDelta: '▼ 10% vs Oct 26', ph: 7.1, nh3n: 0.30, cod: 25, bod: 1.1, tss: 14,
+        color: '#2DD4BF', alert: null,
+        spark: [83.2, 82.8, 84.0, 83.4, 81.9, 80.7],
+        doSeries: [6.5,6.6,6.1,6.2,6.3,6.1,6.0,6.6,6.5,6.4,6.4,6.5,6.6,6.4,5.9],
+        summary: { mean: 6.2, median: 6.3, min: 5.8, max: 6.6, monsoon: 5.8, dry: 6.3, comp: '96%' }
+      },
+      {
+        id: 'GB-02', name: 'Wetland cell A', body: 'UM Green Belt wetland', coords: '3.11992, 101.65662',
+        x: 198, y: 192, cls: 'III', status: 'dropped', lastUpdated: '3 Nov 2026', wqi: 75.7,
+        doVal: 5.1, doSat: '63% sat.', doDelta: '▼ 12% vs Oct 26', ph: 6.9, nh3n: 0.30, cod: 31, bod: 1.4, tss: 21,
+        color: '#3B82F6', alert: 'Class II dropped to III · Pulled down by low DO & COD rise',
+        spark: [79.5, 79.1, 79.2, 78.5, 76.9, 75.7],
+        doSeries: [5.7,5.8,5.2,5.3,5.4,5.3,5.2,5.8,5.7,5.6,5.6,5.6,5.7,5.8,5.1],
+        summary: { mean: 5.4, median: 5.6, min: 5.0, max: 5.8, monsoon: 5.1, dry: 5.6, comp: '93%' }
+      },
+      {
+        id: 'GB-03', name: 'Wetland mid-reach', body: 'UM Green Belt wetland', coords: '3.11960, 101.65705',
+        x: 288, y: 248, cls: 'III', status: 'ok', lastUpdated: '3 Nov 2026', wqi: 65.1,
+        doVal: 4.0, doSat: '49% sat.', doDelta: '▼ 15% vs Oct 26', ph: 6.7, nh3n: 0.60, cod: 38, bod: 1.9, tss: 32,
+        color: '#EE9B46', alert: null,
+        spark: [70.1, 69.5, 69.2, 68.2, 66.8, 65.1],
+        doSeries: [4.8,4.9,4.3,4.3,4.3,4.3,4.2,4.8,4.6,4.6,4.5,4.5,4.6,4.7,4.0],
+        summary: { mean: 4.5, median: 4.6, min: 4.0, max: 4.9, monsoon: 4.3, dry: 4.6, comp: '92%' }
+      },
+      {
+        id: 'GB-04', name: 'Wetland outlet', body: 'UM Green Belt wetland', coords: '3.11935, 101.65750',
+        x: 382, y: 248, cls: 'III', status: 'dropped', lastUpdated: '3 Nov 2026', wqi: 62.4,
+        doVal: 3.4, doSat: '41% sat.', doDelta: '▼ 21% vs Oct 26', ph: 6.6, nh3n: 0.65, cod: 41, bod: 2.2, tss: 35,
+        color: '#EF4444', alert: 'Class II dropped to III · Pulled down by low DO',
+        spark: [72.0, 70.4, 68.1, 66.5, 64.9, 62.4],
+        doSeries: [4.2,4.3,3.7,3.7,3.7,3.6,3.5,4.0,3.9,3.8,3.7,3.7,3.7,3.7,3.4],
+        summary: { mean: 3.8, median: 3.7, min: 3.4, max: 4.3, monsoon: 3.7, dry: 3.9, comp: '95%' }
+      },
+      {
+        id: 'VL-01', name: 'Lake inlet', body: 'Varsity Lake', coords: '3.11912, 101.65798',
+        x: 488, y: 256, cls: 'II', status: 'ok', lastUpdated: '3 Nov 2026', wqi: 77.8,
+        doVal: 5.5, doSat: '68% sat.', doDelta: '▼ 5% vs Oct 26', ph: 7.0, nh3n: 0.28, cod: 26, bod: 1.2, tss: 16,
+        color: '#A78BFA', alert: null,
+        spark: [79.1, 78.6, 78.0, 77.4, 78.2, 77.8],
+        doSeries: [5.9,6.0,5.5,5.6,5.6,5.5,5.4,6.0,5.9,5.8,5.8,5.8,5.9,6.0,5.5],
+        summary: { mean: 5.7, median: 5.8, min: 5.4, max: 6.0, monsoon: 5.5, dry: 5.8, comp: '94%' }
+      },
+      {
+        id: 'VL-02', name: 'North basin', body: 'Varsity Lake', coords: '3.11968, 101.65845',
+        x: 576, y: 178, cls: 'NA', status: 'gap', lastUpdated: '15 Jun 2026', wqi: null,
+        doVal: 5.9, doSat: 'No recent', doDelta: 'Probe fault (Jul–Nov)', ph: 7.1, nh3n: 0.24, cod: 22, bod: 1.0, tss: 12,
+        color: '#94A3B8', alert: 'Missing Jul–Nov 2026 readings due to field probe fault.',
+        spark: [80.2, 79.8, 79.5, 79.1, null, null],
+        doSeries: [6.2,6.3,5.8,5.9,5.9,5.8,5.7,6.3,6.2,6.1,null,null,null,null,null],
+        summary: { mean: 6.0, median: 6.0, min: 5.7, max: 6.3, monsoon: 5.8, dry: 6.2, comp: '67%' }
+      },
+      {
+        id: 'VL-03', name: 'Mid-lake', body: 'Varsity Lake', coords: '3.11895, 101.65880',
+        x: 636, y: 262, cls: 'II', status: 'ok', lastUpdated: '3 Nov 2026', wqi: 81.2,
+        doVal: 6.1, doSat: '74% sat.', doDelta: '▲ 2% vs Oct 26', ph: 7.2, nh3n: 0.22, cod: 19, bod: 0.9, tss: 11,
+        color: '#10B981', alert: null,
+        spark: [80.4, 80.8, 81.0, 80.9, 80.5, 81.2],
+        doSeries: [6.4,6.5,5.9,6.0,6.1,6.0,5.9,6.5,6.4,6.3,6.3,6.3,6.4,6.4,6.1],
+        summary: { mean: 6.2, median: 6.3, min: 5.9, max: 6.5, monsoon: 6.0, dry: 6.4, comp: '97%' }
+      },
+      {
+        id: 'VL-04', name: 'South basin', body: 'Varsity Lake', coords: '3.11830, 101.65840',
+        x: 562, y: 330, cls: 'II', status: 'ok', lastUpdated: '3 Nov 2026', wqi: 79.4,
+        doVal: 5.8, doSat: '70% sat.', doDelta: '— unchanged', ph: 7.0, nh3n: 0.25, cod: 22, bod: 1.1, tss: 13,
+        color: '#EC4899', alert: null,
+        spark: [79.0, 79.2, 79.6, 79.1, 79.4, 79.4],
+        doSeries: [6.0,6.1,5.6,5.7,5.7,5.6,5.6,6.1,6.0,5.9,5.9,5.9,6.0,6.0,5.8],
+        summary: { mean: 5.9, median: 5.9, min: 5.6, max: 6.1, monsoon: 5.7, dry: 6.0, comp: '95%' }
+      },
+      {
+        id: 'VL-05', name: 'Lab effluent', body: 'Varsity Lake', coords: '3.11942, 101.65938',
+        x: 726, y: 214, cls: 'IV', status: 'dropped', lastUpdated: '3 Nov 2026', wqi: 54.8,
+        doVal: 3.1, doSat: '38% sat.', doDelta: '▼ 19% vs Oct 26', ph: 6.3, nh3n: 0.92, cod: 52, bod: 3.0, tss: 44,
+        color: '#06B6D4', alert: 'Elevated COD & NH₃-N near lab discharge outlet',
+        spark: [63.2, 61.5, 59.8, 57.6, 56.2, 54.8],
+        doSeries: [3.9,4.0,3.4,3.5,3.4,3.3,3.2,3.7,3.6,3.5,3.4,3.4,3.4,3.5,3.1],
+        summary: { mean: 3.5, median: 3.4, min: 3.1, max: 4.0, monsoon: 3.4, dry: 3.6, comp: '91%' }
+      }
+    ];
+
+    const ARCHIVE_RECORDS = [
+      // Exact 9 prototype rows for GB-01, GB-02, GB-03 (pH & TSS clearly marked illustrative)
+      { date:'2026-09-08', dateLabel:'8 Sept 2026', station:'GB-01', name:'Green Belt inlet', cls:'II', wqi:84.0, ph:7.2, doVal:6.4, bod:0.9, cod:20, tss:12, nh3n:0.20, method:'Probe', qa:'Verified', access:'Public', comp:96 },
+      { date:'2026-10-06', dateLabel:'6 Oct 2026',  station:'GB-01', name:'Green Belt inlet', cls:'II', wqi:83.4, ph:7.1, doVal:6.6, bod:0.9, cod:20, tss:13, nh3n:0.20, method:'Lab',   qa:'Verified', access:'Public', comp:96 },
+      { date:'2026-11-03', dateLabel:'3 Nov 2026',  station:'GB-01', name:'Green Belt inlet', cls:'II', wqi:80.7, ph:7.1, doVal:5.9, bod:1.1, cod:25, tss:14, nh3n:0.30, method:'Lab',   qa:'Verified', access:'Public', comp:96 },
+      { date:'2026-09-08', dateLabel:'8 Sept 2026', station:'GB-02', name:'Wetland cell A',   cls:'II', wqi:79.2, ph:7.0, doVal:5.7, bod:1.2, cod:26, tss:17, nh3n:0.20, method:'Probe', qa:'Verified', access:'Public', comp:93 },
+      { date:'2026-10-06', dateLabel:'6 Oct 2026',  station:'GB-02', name:'Wetland cell A',   cls:'II', wqi:78.5, ph:6.9, doVal:5.8, bod:1.2, cod:26, tss:18, nh3n:0.20, method:'Lab',   qa:'Verified', access:'Public', comp:93 },
+      { date:'2026-11-03', dateLabel:'3 Nov 2026',  station:'GB-02', name:'Wetland cell A',   cls:'III',wqi:75.7, ph:6.9, doVal:5.1, bod:1.4, cod:31, tss:21, nh3n:0.30, method:'Lab',   qa:'Verified', access:'Public', comp:93 },
+      { date:'2026-09-08', dateLabel:'8 Sept 2026', station:'GB-03', name:'Wetland mid-reach',cls:'III',wqi:69.2, ph:6.8, doVal:4.6, bod:1.7, cod:33, tss:28, nh3n:0.50, method:'Probe', qa:'Verified', access:'Embargo', comp:92 },
+      { date:'2026-10-06', dateLabel:'6 Oct 2026',  station:'GB-03', name:'Wetland mid-reach',cls:'III',wqi:68.2, ph:6.7, doVal:4.7, bod:1.8, cod:33, tss:30, nh3n:0.50, method:'Lab',   qa:'Verified', access:'Embargo', comp:92 },
+      { date:'2026-11-03', dateLabel:'3 Nov 2026',  station:'GB-03', name:'Wetland mid-reach',cls:'III',wqi:65.1, ph:6.7, doVal:4.0, bod:1.9, cod:38, tss:32, nh3n:0.60, method:'Lab',   qa:'Verified', access:'Embargo', comp:92 },
+      // Extra illustrative rows so every filter works
+      { date:'2026-11-03', dateLabel:'3 Nov 2026',  station:'GB-04', name:'Wetland outlet',   cls:'III',wqi:62.4, ph:6.6, doVal:3.4, bod:2.2, cod:41, tss:35, nh3n:0.65, method:'Lab',   qa:'Verified', access:'Public', comp:95 },
+      { date:'2026-10-06', dateLabel:'6 Oct 2026',  station:'VL-05', name:'Lab effluent',     cls:'IV', wqi:54.8, ph:9.8, doVal:3.1, bod:3.0, cod:52, tss:44, nh3n:0.92, method:'Probe', qa:'Suspect',  access:'Restricted', comp:91 },
+      { date:'2026-11-03', dateLabel:'3 Nov 2026',  station:'VL-02', name:'North basin',      cls:'NA', wqi:null, ph:null,doVal:null,bod:null,cod:null,tss:null,nh3n:null,method:'Probe', qa:'Missing',  access:'Public', comp:67 }
+    ];
+
+    const state = {
+      selectedStation: 'GB-04',
+      mapFilter: 'all',
+      mapZoom: 1,
+      activeCompare: ['GB-01','GB-02','GB-03','GB-04','VL-01','VL-02','VL-03','VL-04'],
+      compareParam: 'DO',
+      archiveFilters: { qa: 'All', method: 'All', access: 'All', comp: 'All' },
+      sortKey: 'date',
+      sortAsc: true,
+      apiKeyShown: false,
+      batchLoaded: false
+    };
+
+    const classColor = (c) => ({ I:'#1D4ED8', II:'#15803D', III:'#EE9B46', IV:'#C2410C', V:'#991B1B', NA:'transparent' }[c] || '#94A3B8');
+
+    /* ============================================================
+       NAVIGATION & THEME
+       ============================================================ */
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tabId));
+      document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      document.getElementById('themeIcon').textContent = next === 'dark' ? '☀️' : '🌙';
+      document.getElementById('themeLabel').textContent = next === 'dark' ? 'Light' : 'Dark';
+    }
+
+    function openGlossary() { document.getElementById('glossaryModal').classList.add('open'); }
+    function closeGlossary() { document.getElementById('glossaryModal').classList.remove('open'); }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      document.getElementById('toastMsg').textContent = msg;
+      t.classList.add('show');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+    }
+
+    function copyText(text, label) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      showToast(label);
+    }
+
+    /* ============================================================
+       TAB 1 — MAP RENDERING
+       ============================================================ */
+    function setMapFilter(filter, btn) {
+      state.mapFilter = filter;
+      document.querySelectorAll('#mapFilterPills .pill-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderMapStations();
+    }
+
+    function zoomMap(delta) {
+      state.mapZoom = Math.min(1.6, Math.max(0.8, +(state.mapZoom + delta).toFixed(2)));
+      document.getElementById('campusMapSvg').style.transform = `scale(${state.mapZoom})`;
+    }
+    function resetMapZoom() {
+      state.mapZoom = 1;
+      document.getElementById('campusMapSvg').style.transform = 'scale(1)';
+    }
+
+    function renderMapStations() {
+      const q = (document.getElementById('mapSearch').value || '').trim().toLowerCase();
+      const layer = document.getElementById('mapMarkersLayer');
+      layer.innerHTML = '';
+
+      const filtered = STATIONS.filter(s => {
+        const matchQ = !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q);
+        const f = state.mapFilter;
+        const matchF = f === 'all' || (f === 'II' && s.cls === 'II') || (f === 'III' && s.cls === 'III') ||
+                       (f === 'dropped' && s.status === 'dropped') || (f === 'gap' && s.status === 'gap');
+        return matchQ && matchF;
+      });
+
+      document.getElementById('mapStationCount').textContent = `Showing ${filtered.length} of ${STATIONS.length} stations`;
+
+      filtered.forEach(s => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'station-marker');
+        g.setAttribute('transform', `translate(${s.x}, ${s.y})`);
+        g.onclick = () => { state.selectedStation = s.id; renderMapStations(); renderStationDetail(); };
+
+        if (s.status === 'dropped') {
+          const pulse = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          pulse.setAttribute('r', '13');
+          pulse.setAttribute('fill', 'none');
+          pulse.setAttribute('stroke', '#DC2626');
+          pulse.setAttribute('stroke-width', '2.5');
+          pulse.setAttribute('class', 'pulse-ring');
+          g.appendChild(pulse);
+        }
+
+        if (s.id === state.selectedStation) {
+          const halo = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          halo.setAttribute('r', '17');
+          halo.setAttribute('fill', 'var(--accent-soft)');
+          halo.setAttribute('stroke', 'var(--accent)');
+          halo.setAttribute('stroke-width', '2');
+          g.appendChild(halo);
+        }
+
+        const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        c.setAttribute('r', '10');
+        c.setAttribute('class', 'marker-core');
+        c.setAttribute('fill', s.status === 'gap' ? 'var(--map-bg)' : classColor(s.cls));
+        c.setAttribute('stroke', s.status === 'gap' ? 'var(--muted)' : '#FFFFFF');
+        c.setAttribute('stroke-width', s.id === state.selectedStation ? '3' : '2');
+        if (s.status === 'gap') c.setAttribute('stroke-dasharray', '3 2');
+        g.appendChild(c);
+
+        const lbl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        lbl.setAttribute('y', '26');
+        lbl.setAttribute('text-anchor', 'middle');
+        lbl.setAttribute('fill', 'var(--text)');
+        lbl.setAttribute('font-size', '11');
+        lbl.setAttribute('font-weight', s.id === state.selectedStation ? '700' : '600');
+        lbl.textContent = s.id;
+        g.appendChild(lbl);
+
+        layer.appendChild(g);
+      });
+    }
+
+    function renderStationDetail() {
+      const s = STATIONS.find(x => x.id === state.selectedStation) || STATIONS[3];
+      const validSpark = s.spark.map((v, i) => v == null ? null : { x: 12 + i * 52, y: 46 - ((v - 50) / 40) * 38, v }).filter(Boolean);
+      const poly = validSpark.map(p => `${p.x},${p.y}`).join(' ');
+
+      const alertHtml = s.status === 'dropped'
+        ? `<div class="alert-box"><span>⚠️</span><div style="font-size:12.5px;"><strong>${s.alert}</strong><br><span style="color:var(--muted);">Last sample ${s.lastUpdated}</span></div></div>`
+        : s.status === 'gap'
+        ? `<div class="alert-box danger"><span>📡</span><div style="font-size:12.5px;"><strong>${s.alert}</strong><br><span style="color:var(--muted);">Last valid reading: ${s.lastUpdated}</span></div></div>`
+        : `<div class="alert-box ok"><span>✓</span><div style="font-size:12.5px;"><strong>Status stable (${s.cls === 'II' ? 'Class II' : 'Class III'})</strong><br><span style="color:var(--muted);">Last sample ${s.lastUpdated}</span></div></div>`;
+
+      document.getElementById('stationDetailContent').innerHTML = `
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+              <span class="class-badge class-${s.cls}">${s.cls === 'NA' ? 'N/A' : 'Class ' + s.cls}</span>
+              <span style="font-size:12px;color:var(--muted);font-weight:600;">${s.id}</span>
+            </div>
+            <h2 style="font-size:23px;line-height:1.15;">${s.name}</h2>
+            <p style="font-size:12px;color:var(--muted);margin-top:2px;">${s.body} · <span class="font-mono">${s.coords}</span></p>
+          </div>
+          <span class="sat-badge" title="Dissolved oxygen saturation percentage">DO ${s.doSat}</span>
+        </div>
+
+        ${alertHtml}
+
+        <!-- WQI Score + 6-Month Sparkline (F-12) -->
+        <div class="kpi-tile" style="padding:12px 14px;">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;">
+            <span class="kpi-label">WQI Score <button class="help-tip" onclick="openGlossary()" title="Explain WQI">?</button></span>
+            <span style="font-size:11px;color:var(--muted);">6-month trend</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <span style="font-size:28px;font-weight:700;line-height:1;">${s.wqi != null ? s.wqi.toFixed(1) : '—'}</span>
+            <svg viewBox="0 0 280 54" style="width:180px;height:44px;overflow:visible;">
+              <polyline fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${poly}" />
+              ${validSpark.map(p => `<circle cx="${p.x}" cy="${p.y}" r="3" fill="var(--accent)" />`).join('')}
+            </svg>
+          </div>
+        </div>
+
+        <!-- 6 DOE WQI Parameters KPI Grid -->
+        <div class="kpi-grid">
+          <div class="kpi-tile">
+            <div class="kpi-label">DO level <button class="help-tip" onclick="openGlossary()">?</button></div>
+            <div class="kpi-value">${s.doVal != null ? s.doVal.toFixed(1) : '—'} <span class="kpi-unit">mg/L</span></div>
+            <div class="kpi-delta" style="color:${s.doDelta.includes('▼') ? 'var(--amber)' : 'var(--muted)'};">${s.doDelta}</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">pH level <button class="help-tip" onclick="openGlossary()">?</button></div>
+            <div class="kpi-value">${s.ph != null ? s.ph.toFixed(1) : '—'}</div>
+            <div class="kpi-delta" style="color:var(--accent);">${s.ph >= 6.5 && s.ph <= 8.5 ? 'Neutral' : 'Watch'}</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">NH₃-N <button class="help-tip" onclick="openGlossary()">?</button></div>
+            <div class="kpi-value">${s.nh3n.toFixed(2)} <span class="kpi-unit">mg/L</span></div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">COD <button class="help-tip" onclick="openGlossary()">?</button></div>
+            <div class="kpi-value">${s.cod} <span class="kpi-unit">mg/L</span></div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">BOD <button class="help-tip" onclick="openGlossary()">?</button></div>
+            <div class="kpi-value">${s.bod.toFixed(1)} <span class="kpi-unit">mg/L</span></div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">TSS <button class="help-tip" onclick="openGlossary()">?</button></div>
+            <div class="kpi-value">${s.tss} <span class="kpi-unit">mg/L</span></div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="pill-btn primary" style="flex:1;justify-content:center;" onclick="switchTab('compare')">Compare flow path →</button>
+          <button class="pill-btn" style="flex:1;justify-content:center;" onclick="viewStationInArchive('${s.id}')">View records →</button>
+        </div>
+      `;
+    }
+
+    function viewStationInArchive(id) {
+      document.getElementById('archiveSearch').value = id;
+      renderArchive();
+      switchTab('archive');
+    }
+
+    /* ============================================================
+       TAB 2 — COMPARE STATIONS (Equal linear Y-axis — F-04, F-05, F-11)
+       ============================================================ */
+    const PARAM_CONFIG = {
+      WQI:  { label: 'WQI', min: 0, max: 100, ticks: [0, 25, 50, 75, 100], threshold: 76.5, thLabel: '76.5 Class II', unit: '' },
+      DO:   { label: 'DO (mg/L)', min: 0, max: 8, ticks: [0, 2, 4, 6, 8], threshold: 5.0, thLabel: '5.0 mg/L', unit: 'mg/L' },
+      NH3N: { label: 'NH₃-N (mg/L)', min: 0, max: 1.2, ticks: [0, 0.3, 0.6, 0.9, 1.2], threshold: 0.3, thLabel: '0.3 mg/L', unit: 'mg/L' },
+      COD:  { label: 'COD (mg/L)', min: 0, max: 60, ticks: [0, 15, 30, 45, 60], threshold: 25, thLabel: '25 mg/L', unit: 'mg/L' },
+      BOD:  { label: 'BOD (mg/L)', min: 0, max: 4, ticks: [0, 1, 2, 3, 4], threshold: 3.0, thLabel: '3.0 mg/L', unit: 'mg/L' }
+    };
+
+    function getParamSeries(station, param) {
+      if (param === 'DO') return station.doSeries;
+      return station.doSeries.map((v, i) => {
+        if (v == null) return null;
+        if (param === 'BOD' && i === 2) return null; // Nov 2025 missing BOD gap
+        if (param === 'WQI') return Math.round((42 + v * 6.4) * 10) / 10;
+        if (param === 'NH3N') return Math.round(Math.max(0.08, 1.25 - v * 0.16) * 100) / 100;
+        if (param === 'COD') return Math.round(Math.max(12, 72 - v * 7.8));
+        if (param === 'BOD') return Math.round(Math.max(0.5, 4.6 - v * 0.56) * 10) / 10;
+        return v;
+      });
+    }
+
+    function renderComparePills() {
+      const wrap = document.getElementById('compareStationPills');
+      wrap.innerHTML = STATIONS.map(s => {
+        const on = state.activeCompare.includes(s.id);
+        return `<button class="station-pill ${on ? 'active' : ''}" onclick="toggleCompareStation('${s.id}')">
+          <span class="dot" style="background:${s.color};opacity:${on ? 1 : 0.35};"></span>
+          <strong style="color:var(--text);">${s.id}</strong> ${s.name}
+        </button>`;
+      }).join('');
+      document.getElementById('compareCountBadge').textContent = state.activeCompare.length;
+    }
+
+    function toggleCompareStation(id) {
+      if (state.activeCompare.includes(id)) {
+        if (state.activeCompare.length === 1) { showToast('Keep at least one station active.'); return; }
+        state.activeCompare = state.activeCompare.filter(x => x !== id);
+      } else {
+        state.activeCompare.push(id);
+      }
+      renderComparePills();
+      renderCompareChart();
+    }
+
+    function loadFlowPath() {
+      state.activeCompare = STATIONS.map(s => s.id);
+      renderComparePills();
+      renderCompareChart();
+      showToast('Loaded full flow path (GB-01 → VL-05)');
+    }
+
+    function setCompareParam(param, btn) {
+      state.compareParam = param;
+      document.querySelectorAll('#paramSwitcher .pill-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('bodBanner').style.display = (param === 'WQI' || param === 'BOD') ? 'flex' : 'none';
+      renderCompareChart();
+    }
+
+    function renderCompareChart() {
+      const svg = document.getElementById('compareChartSvg');
+      const cfg = PARAM_CONFIG[state.compareParam];
+      const padL = 58, padR = 96, padT = 24, padB = 46;
+      const W = 920 - padL - padR, H = 340 - padT - padB;
+      const xAt = i => padL + (i / (MONTHS.length - 1)) * W;
+      const yAt = v => padT + H - ((v - cfg.min) / (cfg.max - cfg.min)) * H;
+
+      let out = '';
+      // Shaded NE Monsoon band (Nov 25 - Mar 26 => idx 2..6)
+      const mx1 = xAt(2), mx2 = xAt(6);
+      out += `<rect x="${mx1}" y="${padT}" width="${mx2 - mx1}" height="${H}" fill="var(--monsoon-band)" />`;
+      out += `<text x="${(mx1+mx2)/2}" y="${padT+14}" text-anchor="middle" fill="var(--muted)" font-size="10.5" font-weight="600">NE Monsoon</text>`;
+
+      // Strictly equal linear Y-axis ticks (F-04)
+      cfg.ticks.forEach(t => {
+        const y = yAt(t);
+        out += `<line x1="${padL}" y1="${y}" x2="${padL + W}" y2="${y}" stroke="var(--border)" stroke-width="1" />`;
+        out += `<text x="${padL - 10}" y="${y + 4}" text-anchor="end" fill="var(--muted)" font-size="11.5" font-weight="500">${t}</text>`;
+      });
+
+      // X-axis labels
+      MONTHS.forEach((m, i) => {
+        if (i % 2 === 0) {
+          out += `<text x="${xAt(i)}" y="${padT + H + 24}" text-anchor="middle" fill="var(--muted)" font-size="11.5">${m}</text>`;
+        }
+      });
+
+      // Threshold dashed line + high-contrast pill clear of curves (F-05)
+      const ty = yAt(cfg.threshold);
+      out += `<line x1="${padL}" y1="${ty}" x2="${padL + W}" y2="${ty}" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="6 4" />`;
+      out += `<g transform="translate(${padL + W + 6}, ${ty - 11})">
+                <rect width="84" height="22" rx="11" fill="#7F1D1D" />
+                <text x="42" y="15" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700">${cfg.thLabel}</text>
+              </g>`;
+
+      // Station lines
+      const activeStations = STATIONS.filter(s => state.activeCompare.includes(s.id));
+      activeStations.forEach(s => {
+        const vals = getParamSeries(s, state.compareParam);
+        let d = '';
+        let open = false;
+        vals.forEach((v, i) => {
+          if (v == null) { open = false; return; }
+          d += `${open ? 'L' : 'M'}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)} `;
+          open = true;
+        });
+        out += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />`;
+
+        vals.forEach((v, i) => {
+          if (v == null) return;
+          out += `<circle cx="${xAt(i)}" cy="${yAt(v)}" r="4" fill="${s.color}" stroke="var(--card)" stroke-width="1.5"
+                    style="cursor:pointer;"
+                    onmouseenter="showChartTip(event, '${s.id} · ${s.name}', '${MONTHS[i]}', '${v} ${cfg.unit}')"
+                    onmouseleave="hideChartTip()" />`;
+        });
+
+        // Explicit VL-02 gap annotation (F-11)
+        if (s.id === 'VL-02') {
+          const gx = xAt(9), gy = yAt(vals[9]);
+          out += `<circle cx="${gx}" cy="${gy}" r="6" fill="none" stroke="#94A3B8" stroke-width="2" stroke-dasharray="3 2" />`;
+          out += `<text x="${gx + 8}" y="${gy - 10}" fill="var(--muted)" font-size="10.5" font-weight="600">Missing Jul–Nov 2026 (probe fault)</text>`;
+        }
+      });
+
+      svg.innerHTML = out;
+
+      // Properly spaced clickable legend
+      document.getElementById('compareLegend').innerHTML = STATIONS.map(s => {
+        const on = state.activeCompare.includes(s.id);
+        return `<button class="legend-toggle ${on ? '' : 'off'}" onclick="toggleCompareStation('${s.id}')">
+          <span class="dot" style="background:${s.color};"></span>
+          <span><strong>${s.id}</strong> ${s.name}</span>
+        </button>`;
+      }).join('');
+
+      // Summary table
+      document.getElementById('compareSummaryBody').innerHTML = activeStations.map(s => `
+        <tr>
+          <td><span style="display:inline-flex;align-items:center;gap:7px;"><span class="dot" style="background:${s.color};"></span><strong>${s.id}</strong> <span style="color:var(--muted);">${s.name}</span></span></td>
+          <td><span class="class-badge class-${s.cls}">${s.cls === 'NA' ? 'N/A' : s.cls}</span></td>
+          <td>${s.summary.mean.toFixed(1)}</td>
+          <td>${s.summary.median.toFixed(1)}</td>
+          <td>${s.summary.min.toFixed(1)}</td>
+          <td>${s.summary.max.toFixed(1)}</td>
+          <td>${s.summary.monsoon.toFixed(1)}</td>
+          <td>${s.summary.dry.toFixed(1)}</td>
+          <td>${s.summary.comp}</td>
+        </tr>
+      `).join('');
+    }
+
+    function showChartTip(evt, title, month, value) {
+      const tip = document.getElementById('chartTooltip');
+      const wrap = tip.parentElement.getBoundingClientRect();
+      tip.innerHTML = `<strong>${title}</strong><br>${month}: <span style="color:#7CD4C4;font-weight:700;">${value}</span>`;
+      tip.style.left = Math.min(wrap.width - 170, evt.clientX - wrap.left + 12) + 'px';
+      tip.style.top = (evt.clientY - wrap.top - 48) + 'px';
+      tip.style.display = 'block';
+    }
+    function hideChartTip() { document.getElementById('chartTooltip').style.display = 'none'; }
+
+    function downloadBlob(content, filename, type) {
+      const blob = new Blob([content], { type });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Downloaded ${filename}`);
+    }
+
+    function downloadChartSVG() {
+      const svg = document.getElementById('compareChartSvg').outerHTML;
+      downloadBlob(svg, `waterpedia-um-compare-${state.compareParam.toLowerCase()}.svg`, 'image/svg+xml');
+    }
+
+    function downloadComparisonCSV() {
+      const rows = [['Station','Month','Parameter','Value']];
+      STATIONS.filter(s => state.activeCompare.includes(s.id)).forEach(s => {
+        getParamSeries(s, state.compareParam).forEach((v, i) => rows.push([s.id, MONTHS[i], state.compareParam, v ?? '']));
+      });
+      downloadBlob(rows.map(r => r.join(',')).join('\n'), `waterpedia-um-compare-${state.compareParam.toLowerCase()}.csv`, 'text/csv');
+    }
+
+    /* ============================================================
+       TAB 3 — UPLOAD & QA
+       ============================================================ */
+    function selectFormat(btn, label) {
+      document.querySelectorAll('#formatChips .pill-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      showToast(`Selected format: ${label}`);
+    }
+    function selectToggle(btn, containerSel) {
+      document.querySelectorAll(`${containerSel} .pill-btn`).forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    function toggleAccordion(id, btn) {
+      const el = document.getElementById(id);
+      const open = el.classList.toggle('open');
+      btn.lastElementChild.textContent = open ? '▴' : '▾';
+    }
+    function updateCoordsDisplay() {
+      const st = STATIONS.find(s => s.id === document.getElementById('metaStation').value);
+      if (st) document.getElementById('metaCoords').textContent = st.coords;
+    }
+    function syncStationOptions() {
+      const body = document.getElementById('metaWaterBody').value;
+      const sel = document.getElementById('metaStation');
+      sel.value = body === 'greenbelt' ? 'GB-04' : 'VL-01';
+      updateCoordsDisplay();
+    }
+    function downloadTemplateCSV() {
+      const csv = 'date,station_id,method,ph,do_mg_l,bod_mg_l,cod_mg_l,tss_mg_l,nh3n_mg_l,replicate\n2026-11-03,GB-04,Surface grab,6.6,3.4,2.2,41,35,0.65,1\n';
+      downloadBlob(csv, 'waterpedia-um-sample-template.csv', 'text/csv');
+    }
+    function handleDragOver(e) { e.preventDefault(); document.getElementById('dropzone').classList.add('dragover'); }
+    function handleDragLeave() { document.getElementById('dropzone').classList.remove('dragover'); }
+    function handleFileDrop(e) { e.preventDefault(); document.getElementById('dropzone').classList.remove('dragover'); loadSampleLog(e.dataTransfer.files[0]?.name); }
+    function handleFileSelect(e) { if (e.target.files[0]) loadSampleLog(e.target.files[0].name); }
+
+    function loadSampleLog(fileName) {
+      state.batchLoaded = true;
+      const name = fileName || 'um_greenbelt_nov2026_field_log.csv';
+      document.getElementById('dropTitle').textContent = `Loaded: ${name}`;
+      document.getElementById('dropSubtitle').textContent = '14 rows parsed · automated QA checks complete.';
+      document.getElementById('qcValid').textContent = '11';
+      document.getElementById('qcBlocked').textContent = '1';
+      document.getElementById('qcDup').textContent = '2';
+
+      const dateInput = document.getElementById('metaSampleDate');
+      dateInput.disabled = false;
+      dateInput.value = '2026-11-03';
+      document.getElementById('submitBatchBtn').disabled = false;
+
+      document.getElementById('qcPreviewWrap').innerHTML = `
+        <table class="data-table">
+          <thead><tr><th>Row</th><th>Station</th><th>Issue / Check</th><th>Status</th></tr></thead>
+          <tbody>
+            <tr><td>#01</td><td>GB-01</td><td>All 6 DOE WQI inputs valid</td><td><span class="status-pill st-pass">PASS</span></td></tr>
+            <tr><td>#04</td><td>GB-04</td><td>Triplicate merged (n=3 avg)</td><td><span class="status-pill st-pass">PASS</span></td></tr>
+            <tr><td>#09</td><td>GB-02</td><td>Missing BOD (mg/L) — WQI calculation blocked</td><td><span class="status-pill st-blocked">WQI BLOCKED</span></td></tr>
+            <tr><td>#12</td><td>VL-05</td><td>Out-of-range pH (9.8) flagged for review</td><td><span class="status-pill st-suspect">SUSPECT</span></td></tr>
+          </tbody>
+        </table>
+      `;
+      showToast('Sample field log validated (11 valid, 1 blocked, 2 merged)');
+    }
+
+    function resetUploadForm() {
+      state.batchLoaded = false;
+      document.getElementById('dropTitle').textContent = 'No file loaded yet';
+      document.getElementById('dropSubtitle').textContent = 'Drop a file here, browse from your device, or load the sample campus log to preview validation.';
+      document.getElementById('qcValid').textContent = '—';
+      document.getElementById('qcBlocked').textContent = '—';
+      document.getElementById('qcDup').textContent = '—';
+      const dateInput = document.getElementById('metaSampleDate');
+      dateInput.disabled = true;
+      dateInput.value = 'Load a file to auto-fill date';
+      document.getElementById('submitBatchBtn').disabled = true;
+      document.getElementById('postSubmitLink').style.display = 'none';
+      document.getElementById('qcPreviewWrap').textContent = 'Awaiting file upload. Row-level PASS, WQI BLOCKED, and SUSPECT checks will appear here once a batch is loaded.';
+      showToast('Upload form reset');
+    }
+
+    function submitBatch() {
+      document.getElementById('postSubmitLink').style.display = 'block';
+      showToast('Batch submitted for Preliminary QA review.');
+    }
+
+    /* ============================================================
+       TAB 4 — ARCHIVE & API (Live filter-synced Python snippet)
+       ============================================================ */
+    function setArchiveFilter(key, val, btn) {
+      state.archiveFilters[key] = val;
+      btn.parentElement.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderArchive();
+    }
+
+    function sortArchive(key) {
+      if (state.sortKey === key) state.sortAsc = !state.sortAsc;
+      else { state.sortKey = key; state.sortAsc = true; }
+      renderArchive();
+    }
+
+    function getFilteredArchive() {
+      const q = (document.getElementById('archiveSearch').value || '').trim().toLowerCase();
+      const dr = document.getElementById('archiveDateRange').value;
+      const f = state.archiveFilters;
+
+      return ARCHIVE_RECORDS.filter(r => {
+        if (f.qa !== 'All' && r.qa !== f.qa) return false;
+        if (f.method !== 'All' && r.method !== f.method) return false;
+        if (f.access !== 'All' && r.access !== f.access) return false;
+        if (f.comp === '90' && r.comp < 90) return false;
+        if (dr !== 'all' && !r.date.startsWith(dr)) return false;
+        if (q && !r.station.toLowerCase().includes(q) && !r.name.toLowerCase().includes(q)) return false;
+        return true;
+      }).sort((a, b) => {
+        const av = a[state.sortKey] ?? '';
+        const bv = b[state.sortKey] ?? '';
+        return state.sortAsc ? (av > bv ? 1 : -1) : (av < bv ? 1 : -1);
+      });
+    }
+
+    function renderArchive() {
+      const rows = getFilteredArchive();
+      document.getElementById('archiveCount').textContent = `Showing ${rows.length} of ${ARCHIVE_RECORDS.length} records`;
+
+      const f = state.archiveFilters;
+      const subParts = [
+        f.qa === 'All' ? 'any QA' : f.qa.toLowerCase(),
+        f.access === 'All' ? 'all access tiers' : f.access.toLowerCase(),
+        f.comp === '90' ? '90%+ completeness' : 'all completeness'
+      ];
+      document.getElementById('archiveSubtitle').textContent = `Querying ${subParts.join(' · ')}. Python snippet below updates live to match active filters.`;
+
+      document.getElementById('archiveTableBody').innerHTML = rows.map(r => {
+        const qaCls = r.qa === 'Verified' ? 'st-verified' : r.qa === 'Suspect' ? 'st-suspect' : 'st-missing';
+        const accCls = r.access === 'Public' ? 'st-public' : r.access === 'Embargo' ? 'st-embargo' : 'st-restricted';
+        const lock = r.access !== 'Public' ? '🔒 ' : '';
+        return `<tr>
+          <td>${r.dateLabel}</td>
+          <td><strong>${r.station}</strong><br><span style="font-size:11px;color:var(--muted);">${r.name}</span></td>
+          <td><span class="class-badge class-${r.cls}">${r.cls === 'NA' ? 'N/A' : r.cls}</span></td>
+          <td>${r.wqi != null ? r.wqi.toFixed(1) : '—'}</td>
+          <td>${r.ph != null ? r.ph.toFixed(1) : '—'}</td>
+          <td>${r.doVal != null ? r.doVal.toFixed(1) : '—'}</td>
+          <td>${r.bod != null ? r.bod.toFixed(1) : '—'}</td>
+          <td>${r.cod != null ? r.cod : '—'}</td>
+          <td>${r.tss != null ? r.tss : '—'}</td>
+          <td>${r.nh3n != null ? r.nh3n.toFixed(2) : '—'}</td>
+          <td>${r.method}</td>
+          <td><span class="status-pill ${qaCls}">${r.qa}</span></td>
+          <td><span class="status-pill ${accCls}" title="${r.access !== 'Public' ? 'Excluded from public exports' : 'Open for public export'}">${lock}${r.access}</span></td>
+        </tr>`;
+      }).join('');
+
+      updatePythonSnippet();
+    }
+
+    function updatePythonSnippet() {
+      const f = state.archiveFilters;
+      const st = (document.getElementById('archiveSearch').value || '').trim().toUpperCase();
+      const params = { water_body: 'varsity-lake' };
+      if (f.qa !== 'All') params.qa = f.qa.toLowerCase();
+      if (f.method !== 'All') params.method = f.method.toLowerCase();
+      if (f.access !== 'All') params.access = f.access.toLowerCase();
+      if (f.comp === '90') params.completeness_min = 90;
+      if (st) params.station = st;
+      params.parameters = 'ph,do,bod,cod,tss,nh3n,wqi,nwqs_class';
+
+      const code = `import requests
+import pandas as pd
+
+url = "https://waterpedia.um.edu.my/api/v1/samples"
+params = ${JSON.stringify(params, null, 4)}
+headers = {"Authorization": "Bearer $WATERPEDIA_KEY"}
+
+res = requests.get(url, params=params, headers=headers)
+df = pd.DataFrame(res.json()["records"])
+print(df.head())`;
+      document.getElementById('pythonCodeBlock').textContent = code;
+    }
+
+    function toggleApiKey(btn) {
+      state.apiKeyShown = !state.apiKeyShown;
+      document.getElementById('apiKeyDisplay').textContent = state.apiKeyShown ? 'wpum_live_8a9f2d7c4e1b2k' : 'wpum_live_••••••••2k';
+      btn.textContent = state.apiKeyShown ? 'Hide' : 'Show';
+    }
+
+    function copyBibtex() {
+      const bib = `@dataset{chen2026waterpedia,
+  author    = {Chen, Zhiming},
+  title     = {Varsity Lake and UM Green Belt wetland water quality (Sept 2025--Nov 2026)},
+  year      = {2026},
+  version   = {um-varsity-2026.11.1},
+  publisher = {waterpedia UM},
+  doi       = {10.0000/waterpedia.um.varsity.2026.11}
+}`;
+      copyText(bib, 'BibTeX entry copied to clipboard');
+    }
+
+    function exportArchive(kind) {
+      const rows = getFilteredArchive();
+      const pubOnly = rows.filter(r => r.access === 'Public');
+      const excluded = rows.length - pubOnly.length;
+
+      if (kind === 'geojson') {
+        const fc = {
+          type: 'FeatureCollection',
+          features: pubOnly.map(r => {
+            const st = STATIONS.find(s => s.id === r.station);
+            const [lat, lng] = st ? st.coords.split(',').map(Number) : [3.119, 101.657];
+            return { type: 'Feature', geometry: { type: 'Point', coordinates: [lng, lat] }, properties: r };
+          })
+        };
+        downloadBlob(JSON.stringify(fc, null, 2), 'waterpedia-um-export.geojson', 'application/geo+json');
+      } else {
+        const header = 'date,station,class,wqi,ph,do_mg_l,bod_mg_l,cod_mg_l,tss_mg_l,nh3n_mg_l,method,qa,access';
+        const lines = pubOnly.map(r => [r.date, r.station, r.cls, r.wqi ?? '', r.ph ?? '', r.doVal ?? '', r.bod ?? '', r.cod ?? '', r.tss ?? '', r.nh3n ?? '', r.method, r.qa, r.access].join(','));
+        downloadBlob([header, ...lines].join('\n'), `waterpedia-um-${kind}.csv`, 'text/csv');
+      }
+      if (excluded > 0) showToast(`Exported ${pubOnly.length} public rows (${excluded} embargo/restricted row(s) excluded).`);
+    }
+
+    /* ============================================================
+       INIT
+       ============================================================ */
+    window.onload = function () {
+      renderMapStations();
+      renderStationDetail();
+      renderComparePills();
+      renderCompareChart();
+      renderArchive();
+    };
+  </script>
+</body>
+</html>
